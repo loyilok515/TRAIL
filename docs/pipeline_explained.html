@@ -1,0 +1,337 @@
+<title>TRAIL Onboard Pipeline</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600&family=Fira+Mono&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical explainer for the project team and reviewers
+   IDEA an engineering timing chart of the onboard computer, as a flight-software team would pin it up
+   PICTURE the measured Orin timeline of one capture across the four threads / processes, switchable transect / outside the gate
+   COLOUR the project deck's: paper #FAFAF7, slate ink #23373B, orange #EB811B (GPU), slate bars (CPU), green #4F7A47 for trees
+   TYPE Fira Sans 600 display + Fira Sans text, Fira Mono only for setting names
+   LAYOUT laptop: title band, then the full-width timeline with its figures beside the title; sections as text + drawing columns. Phone: stacked, timeline scrolls inside its box */
+:root{color-scheme:light dark;--bg:light-dark(#FAFAF7,#121C1E);--ink:light-dark(#23373B,#E4ECEC);--body:light-dark(#4A5C60,#B4C4C6);--panel:light-dark(#EEF2F2,#1C2A2D);--line:light-dark(#D5DEDF,#2E4044);--cpu:light-dark(#23373B,#8FA9AE);--cpuink:light-dark(#FAFAF7,#121C1E);--gpu:light-dark(#EB811B,#F0913A);--gpul:light-dark(#F5C48F,#9C6A3A);--tree:light-dark(#4F7A47,#86B27C);--treel:light-dark(#DCE8D5,#2B3D28);--accent:light-dark(#A85508,#F5A65B)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Fira Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--cpu);color:var(--cpuink);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + clamp(24px,3.5vw,44px))}
+.top .wrap{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px 48px;align-items:end}
+h1{font-size:clamp(32px,4.4vw,50px);line-height:1.05;letter-spacing:-.02em;font-weight:600;margin:0 0 10px}
+.top p{margin:0;max-width:62ch;opacity:.92}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px}
+.fig1 b{display:block;font-size:clamp(26px,3vw,34px);font-weight:600;line-height:1.1;color:var(--gpu)}
+.fig1 span{font-size:14px;opacity:.9}
+h2{font-size:clamp(24px,2.6vw,30px);line-height:1.1;letter-spacing:-.01em;font-weight:600;margin:0 0 8px}
+h3{font-size:17px;margin:18px 0 6px;font-weight:600}
+p{margin:0 0 10px}
+.lede{color:var(--body);max-width:72ch}
+.switch{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 14px}
+.switch button{font:500 15px "Fira Sans",sans-serif;padding:10px 16px;min-height:44px;border-radius:22px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.switch button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.switch button:focus-visible{outline:3px solid var(--gpu);outline-offset:2px}
+.tl{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:14px 16px 8px}
+.tlin{min-width:760px}
+.lane{display:grid;grid-template-columns:150px minmax(0,1fr);align-items:center;gap:12px;margin-bottom:8px}
+.ln{font-size:14px;line-height:1.2}.ln b{display:block;font-size:15px}.ln span{color:var(--body)}
+.track{position:relative;height:38px;background:var(--panel);border-radius:6px}
+.bar{position:absolute;top:0;height:38px;border-radius:4px;font-size:13px;line-height:38px;text-align:center;white-space:nowrap;overflow:hidden;font-weight:500}
+.cpu{background:var(--cpu);color:var(--cpuink)}.gpu{background:var(--gpu);color:#23373B}.gpul{background:var(--gpul);color:var(--ink)}
+.mark{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--gpu)}
+.axis{position:relative;height:24px;margin-left:162px;border-top:1.5px solid var(--body);font-size:13px;color:var(--body)}
+.axis i{position:absolute;top:0;font-style:normal;transform:translateX(-50%);padding-top:3px}
+.axis i::before{content:"";position:absolute;left:50%;top:-1px;height:6px;border-left:1.5px solid var(--body)}
+.cap{font-size:14px;color:var(--body);margin:8px 0 0}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--body);margin-top:10px}
+.key span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px;background:var(--c)}
+.sec{border-top:1px solid var(--line)}
+.two{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px 48px;align-items:start}
+.drw{background:var(--panel);border-radius:10px;padding:16px}
+.drw svg{display:block;width:100%;height:auto}
+.drw svg text{font:13px "Fira Sans",sans-serif;fill:var(--ink)}
+ul{margin:0 0 10px;padding-left:20px}li{margin-bottom:5px}
+.tag{display:inline-block;font-size:13px;font-weight:600;color:var(--accent);margin-bottom:4px}
+.cost{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+.cost span{background:var(--panel);border-radius:14px;padding:4px 12px;font-size:14px;white-space:nowrap}
+code{font:13.5px "Fira Mono",ui-monospace,monospace;background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600}td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.note{font-size:14px;color:var(--body)}
+@media(max-width:860px){.top .wrap,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:no-preference){.bar{transition:left .35s ease,width .35s ease}}
+</style>
+
+<header class="band top">
+<div class="wrap">
+<div>
+<h1>TRAIL onboard pipeline, section by section</h1>
+<p>Each MicaSense capture becomes crowns, crown health and a place in a live 3D tree map, on a Jetson Orin Nano during the flight. Four threads and processes share the work; every number below was measured on the Orin (15 W) on flight 0011, replayed in real time.</p>
+</div>
+<div class="figs">
+<div class="fig1"><b>0.86 s</b><span>main thread per mapped capture: ~8 m/s at 7 m spacing</span></div>
+<div class="fig1"><b>0.96 s</b><span>capture to its trees in the map, median (max 2.0 s)</span></div>
+<div class="fig1"><b>12 / 12</b><span>turns in which every queue emptied</span></div>
+<div class="fig1"><b>1.76</b><span>IDs per orthomosaic crown (2D mapper 2.19)</span></div>
+</div>
+</div>
+</header>
+
+<section class="band">
+<div class="wrap">
+<h2>Where the time goes, thread by thread</h2>
+<p class="lede">Measured events from the Orin run. On a transect the GPU detects crowns; outside the transect gate (turns, transit) a capture is only localised, and the mapper uses the turn for loop closures.</p>
+<div class="switch" role="group" aria-label="Window shown">
+<button id="v-transect" aria-pressed="true">On a transect (one keyframe capture)</button>
+<button id="v-gate" aria-pressed="false">Outside the gate (end of line 6)</button>
+</div>
+<div class="tl"><div class="tlin" id="tl"></div></div>
+<p class="cap" id="tlcap"></p>
+<div class="key"><span style="--c:var(--cpu)">CPU work</span><span style="--c:var(--gpu)">GPU: XFeat, crown detection</span><span style="--c:var(--gpul)">GPU: pair matching</span><span style="--c:var(--gpu);">orange tick: capture released by the camera</span></div>
+</div>
+</section>
+
+<section class="band sec" id="capture">
+<div class="wrap two">
+<div>
+<span class="tag">1 · Camera, or the replay thread</span>
+<h2>Raw captures arrive at their recorded times</h2>
+<p>A MicaSense RedEdge capture is five 16-bit band images (528, 570, 645, 680, 900 nm). The pipeline reads the four it uses; 680 nm only feeds a comparison data set. Each TIFF carries the GPS fix, the drone's attitude from the sunlight sensor (DLS), the irradiance and a millisecond clock.</p>
+<ul>
+<li>Replay releases each capture at its recorded time (<code>speed: 1</code>), reading its TIFFs as a camera download would.</li>
+<li>Capture time = the mean DLS clock over the bands used, so it does not depend on which files are present.</li>
+</ul>
+<div class="cost"><span>read 15 ms</span><span>flight 0011: 242 captures in 435 s</span></div>
+</div>
+<div class="drw"><svg viewBox="0 0 420 200" role="img" aria-label="Five band images stacked, four of them used">
+<g>
+<rect x="30" y="30" width="150" height="110" rx="4" fill="var(--cpu)" opacity=".25"/><rect x="45" y="42" width="150" height="110" rx="4" fill="var(--cpu)" opacity=".4"/><rect x="60" y="54" width="150" height="110" rx="4" fill="var(--cpu)" opacity=".55"/><rect x="75" y="66" width="150" height="110" rx="4" fill="var(--gpu)" opacity=".55"/><rect x="90" y="78" width="150" height="110" rx="4" fill="var(--tree)" opacity=".65"/>
+</g>
+<text x="260" y="60">528 · 570 · 645 nm</text><text x="260" y="80">680 nm (not used live)</text><text x="260" y="100">900 nm (near infrared)</text>
+<text x="260" y="136">+ GPS, attitude, irradiance,</text><text x="260" y="154">ms clock per band</text>
+</svg></div>
+</div>
+</section>
+
+<section class="band sec" id="prep">
+<div class="wrap two">
+<div>
+<span class="tag">2 · Prep thread (CPU)</span>
+<h2>Reflectance, alignment and the RGB composite at 871 × 640</h2>
+<p>The five bands come from five lenses, misaligned by 17–30 px, and the canopy is dark. Every correction comes from the TIFF metadata; nothing is fitted per frame.</p>
+<ul>
+<li><b>Radiance</b> at full size: black level, vignetting, row gradient, gain and exposure.</li>
+<li><b>Reflectance</b> = π L / E, with E the running median of the sunlight sensor's level readings.</li>
+<li><b>Downsample</b> each band once (area average) to the detector's own working size, 871 × 640. Every later stage works on it.</li>
+<li><b>Alignment</b>: one remap per band with fixed tables from <code>trail calibrate</code>, scaled to the small frame.</li>
+<li><b>RGB composite</b>: 528 / 570 / 645 nm as B / G / R, bare-ground white balance, one white point, sRGB.</li>
+</ul>
+<div class="cost"><span>Orin 67 ms</span><span>on its own thread: the GPU thread never waits for it</span></div>
+</div>
+<div class="drw"><svg viewBox="0 0 420 200" role="img" aria-label="Misaligned bands shifted into one aligned composite">
+<rect x="20" y="40" width="110" height="80" fill="none" stroke="var(--gpu)" stroke-width="3"/><rect x="34" y="52" width="110" height="80" fill="none" stroke="var(--tree)" stroke-width="3"/><rect x="26" y="62" width="110" height="80" fill="none" stroke="var(--cpu)" stroke-width="3"/>
+<text x="20" y="170">bands, 17–30 px apart</text>
+<path d="M160 92 H232" stroke="var(--body)" stroke-width="3" fill="none"/><path d="M232 84 L246 92 L232 100 Z" fill="var(--body)"/>
+<rect x="262" y="52" width="130" height="92" rx="4" fill="var(--treel)" stroke="var(--tree)" stroke-width="2"/>
+<g fill="var(--tree)" opacity=".75"><circle cx="292" cy="82" r="16"/><circle cx="334" cy="74" r="20"/><circle cx="364" cy="112" r="17"/><circle cx="306" cy="120" r="15"/></g>
+<text x="262" y="170">aligned composite, 871 × 640</text>
+</svg></div>
+</div>
+</section>
+
+<section class="band sec" id="main">
+<div class="wrap two">
+<div>
+<span class="tag">3 · Main thread (GPU)</span>
+<h2>Features, the transect gate, crowns, and pair matching</h2>
+<p>The only thread that touches the GPU. Per capture, in order:</p>
+<ul>
+<li><b>XFeat features</b>, up to 8000 keypoints per channel of the composite (92 ms).</li>
+<li><b>Transect gate</b>: on a transect when the DLS heading is within 25° of the transect bearing and the GPS track over the last 4 captures runs along it at ≥ 1 m per capture. Otherwise localisation only.</li>
+<li><b>Lines</b>: a new flight line when the heading reverses by more than 135°.</li>
+<li><b>Keyframe</b> when the footprint overlaps the last keyframe's by less than 60% (every 2nd capture on 0011). Only keyframes keep their features (at most 100 in RAM) and look for loop-closure partners.</li>
+<li><b>Partners</b>: the 1–2 previous captures (consecutive), and for keyframes up to 4 overlapping keyframes of other lines, found on a grid.</li>
+<li><b>Crown detection</b> on transect captures only: Mask R-CNN (R-101 FPN, fine-tuned from detectree2), 300 proposals (383 ms).</li>
+<li><b>Pair matching</b> whenever no capture is waiting: mutual nearest neighbours, cosine ≥ 0.82, keypoint identities kept for the mapper. No RANSAC here.</li>
+</ul>
+<div class="cost"><span>step 0.48 s on a transect, 0.10 s outside</span><span>matching ~100 ms per pair</span></div>
+</div>
+<div class="drw"><svg viewBox="0 0 420 260" role="img" aria-label="A lawnmower flight: transect lines kept, turns marked localisation only, keyframes every second capture">
+<g stroke="var(--line)" stroke-width="2" fill="none"><path d="M40 50 H380 M40 130 H380 M40 210 H380"/></g>
+<g fill="none" stroke="var(--body)" stroke-width="3" stroke-dasharray="6 6"><path d="M380 50 C420 50 420 130 380 130"/><path d="M40 130 C0 130 0 210 40 210"/></g>
+<g fill="var(--gpu)"><circle cx="60" cy="50" r="7"/><circle cx="140" cy="50" r="7"/><circle cx="220" cy="50" r="7"/><circle cx="300" cy="50" r="7"/><circle cx="360" cy="130" r="7"/><circle cx="280" cy="130" r="7"/><circle cx="200" cy="130" r="7"/><circle cx="120" cy="130" r="7"/><circle cx="60" cy="210" r="7"/><circle cx="140" cy="210" r="7"/><circle cx="220" cy="210" r="7"/></g>
+<g fill="var(--bg)" stroke="var(--gpu)" stroke-width="2.5"><circle cx="100" cy="50" r="6"/><circle cx="180" cy="50" r="6"/><circle cx="260" cy="50" r="6"/><circle cx="340" cy="50" r="6"/><circle cx="320" cy="130" r="6"/><circle cx="240" cy="130" r="6"/><circle cx="160" cy="130" r="6"/><circle cx="100" cy="210" r="6"/><circle cx="180" cy="210" r="6"/></g>
+<g fill="var(--cpu)"><rect x="405" y="84" width="10" height="10"/><rect x="5" y="164" width="10" height="10"/></g>
+<path d="M200 137 Q215 170 220 203" stroke="var(--tree)" stroke-width="2.5" fill="none" stroke-dasharray="4 4"/>
+<text x="40" y="30">line 1: transect, crowns detected</text>
+<text x="230" y="175">loop-closure pair</text>
+<text x="40" y="250">filled = keyframe · open = other capture · square = turn</text>
+</svg></div>
+</div>
+</section>
+
+<section class="band sec" id="post">
+<div class="wrap two">
+<div>
+<span class="tag">4 · Post thread (CPU)</span>
+<h2>One crown per pixel, then its health</h2>
+<ul>
+<li><b>Overlap removal</b>: a crown overlapping a better one with IoU &gt; 0.3, or lying more than 60% inside it, is dropped; contested pixels go to the higher score; crowns left with under half their area, or under 1600 px at full size, are dropped.</li>
+<li><b>NDVI</b> per crown from its vegetation pixels (NDVI &gt; 0.3), area-weighted over its sightings.</li>
+<li><b>PRI</b> over the crown's sunlit foliage only, flagged unreliable when under 30% of it is sunlit. Absolute PRI is biased on these flights (528 / 570 nm calibration); differences between trees hold.</li>
+<li>Saves the composite and the masks for evaluation after the flight.</li>
+</ul>
+<div class="cost"><span>Orin 139 ms on a transect, 12 ms outside</span><span>runs beside the main thread's matching</span></div>
+</div>
+<div class="drw"><svg viewBox="0 0 420 200" role="img" aria-label="Two overlapping crown masks resolved into separate crowns with NDVI values">
+<g opacity=".55"><circle cx="90" cy="100" r="54" fill="var(--gpu)"/><circle cx="140" cy="96" r="46" fill="var(--tree)"/></g>
+<path d="M200 100 H252" stroke="var(--body)" stroke-width="3"/><path d="M252 92 L266 100 L252 108 Z" fill="var(--body)"/>
+<path d="M290 50 A54 54 0 1 0 330 150 L330 50 Z" fill="var(--treel)" stroke="var(--tree)" stroke-width="2.5"/>
+<path d="M334 54 A46 46 0 0 1 334 142 Z" fill="var(--treel)" stroke="var(--tree)" stroke-width="2.5"/>
+<text x="282" y="104">0.71</text><text x="340" y="104">0.64</text>
+<text x="20" y="185">raw masks</text><text x="282" y="185">one crown per pixel, NDVI</text>
+</svg></div>
+</div>
+</section>
+
+<section class="band sec" id="messages">
+<div class="wrap two">
+<div>
+<span class="tag">5 · Messages to the mapper</span>
+<h2>Strict order, so the mapper never waits on the unknown</h2>
+<ul>
+<li>A <b>capture message</b> (crowns, pose prior, its consecutive pairs' matches) leaves once those pairs are matched and its crowns are done, in capture order.</li>
+<li>A <b>cross-line pair</b> is matched only after its newer capture's message has gone.</li>
+<li>A <b>line done</b> message follows once a finished line's pairs and captures have all been sent: it triggers that line's loop closures.</li>
+</ul>
+<p class="note">The mapper is a separate process with 2 BLAS threads, so its bundle adjustment never competes with the GPU thread for the Python interpreter.</p>
+</div>
+<div class="drw"><svg viewBox="0 0 420 170" role="img" aria-label="Message queue: capture, pair, pair, capture, line done">
+<g font-size="13">
+<rect x="10" y="60" width="74" height="44" rx="6" fill="var(--cpu)"/><rect x="92" y="60" width="74" height="44" rx="6" fill="var(--gpul)"/><rect x="174" y="60" width="74" height="44" rx="6" fill="var(--gpul)"/><rect x="256" y="60" width="74" height="44" rx="6" fill="var(--cpu)"/><rect x="338" y="60" width="74" height="44" rx="6" fill="var(--gpu)"/>
+</g>
+<text x="18" y="87" style="fill:var(--cpuink)">capture</text><text x="104" y="87">pair</text><text x="186" y="87">pair</text><text x="264" y="87" style="fill:var(--cpuink)">capture</text><text x="344" y="87">line done</text>
+<text x="10" y="40">front-end → mapper process, oldest first</text>
+<text x="10" y="135">a pair always follows the capture it needs</text>
+</svg></div>
+</div>
+</section>
+
+<section class="band sec" id="mapper">
+<div class="wrap two">
+<div>
+<span class="tag">6 · Mapper process (CPU)</span>
+<h2>6-DoF poses, feature tracks and 3D trees</h2>
+<ul>
+<li><b>Pose prior</b> per capture: GPS (σ 1.5 m, altitude σ 3 m), and the drone's DLS attitude times the camera's fixed mount (pitch +10.15°, roll −2.09°; σ 1.5°).</li>
+<li><b>Pair check in 3D</b>: matches gated around where the current poses and canopy surface predict them, essential-matrix RANSAC (USAC, 1.5 px at full size), ≥ 50 inliers, rotation within 15° of the prior. A failed pair is tried again around a 2D similarity.</li>
+<li><b>Feature tracks</b>: inliers joined by keypoint identity into 3D points.</li>
+<li><b>Window bundle adjustment</b> over the last 12 captures (Levenberg–Marquardt, Huber, points eliminated by a Schur complement); a canopy surface from the points every 5 captures.</li>
+<li><b>Trees</b>: crowns linked to the partners' crowns through the poses at the tree's height, shifted by the pair's own matches nearby; a tree is a 3D point triangulated from its interior sightings.</li>
+<li><b>Confident</b> after ≥ 3 sightings and detection in ≥ 30% of the captures that could see it.</li>
+</ul>
+<div class="cost"><span>Orin 186 ms per capture: checks 47, adjustment 94, links 28, association 13</span><span>cross-line pair check ~22 ms</span></div>
+</div>
+<div class="drw"><svg viewBox="0 0 420 250" role="img" aria-label="Poses with priors observing feature points below and trees above">
+<g stroke="var(--body)" stroke-width="2" stroke-dasharray="6 5" fill="none"><path d="M60 140 L120 40"/><path d="M180 140 L120 40"/><path d="M180 140 L240 40"/><path d="M300 140 L240 40"/><path d="M300 140 L360 40"/><path d="M380 140 L360 40"/></g>
+<g stroke="var(--gpu)" stroke-width="1.8" fill="none"><path d="M60 140 L100 220"/><path d="M180 140 L100 220"/><path d="M60 140 L160 220"/><path d="M180 140 L160 220"/><path d="M300 140 L160 220"/><path d="M180 140 L240 220"/><path d="M300 140 L240 220"/><path d="M300 140 L320 220"/><path d="M380 140 L320 220"/></g>
+<path d="M60 140 H380" stroke="var(--cpu)" stroke-width="3"/>
+<g fill="var(--gpu)"><circle cx="100" cy="220" r="7"/><circle cx="160" cy="220" r="7"/><circle cx="240" cy="220" r="7"/><circle cx="320" cy="220" r="7"/></g>
+<g fill="var(--cpu)"><circle cx="60" cy="140" r="18"/><circle cx="180" cy="140" r="18"/><circle cx="300" cy="140" r="18"/><circle cx="380" cy="140" r="18"/></g>
+<g fill="var(--treel)" stroke="var(--tree)" stroke-width="2.5"><circle cx="120" cy="40" r="18"/><circle cx="240" cy="40" r="18"/><circle cx="360" cy="40" r="18"/></g>
+<text x="6" y="112">poses</text><text x="8" y="245">feature tracks</text><text x="150" y="20">trees (3D points)</text>
+</svg></div>
+</div>
+</section>
+
+<section class="band sec" id="closures">
+<div class="wrap two">
+<div>
+<span class="tag">7 · Loop closures, at each line end</span>
+<h2>Passes tied together in the turn</h2>
+<p>When a line has ended and all its pairs are in, its verified cross-line pairs are decided for each pair of lines:</p>
+<ul>
+<li>A <b>trial adjustment</b> over the captures of the lines being closed plus the current window; the rest of the map is held, so the cost does not grow with the field.</li>
+<li>A pair is kept when its observations then reproject within 2.5 px (median of ≥ 20); a line pair needs ≥ 2 kept pairs. Otherwise the trial is undone and only the kept pairs are added.</li>
+<li>Then the trees the pairs link are merged, duplicates closer than 1.5 m merged, and overlapping trees (outline IoU ≥ 0.3) removed.</li>
+</ul>
+<div class="cost"><span>Orin 0.7–1.65 s per check, level from capture ~140 on</span><span>in the turn: no detection there</span></div>
+</div>
+<div class="drw"><svg viewBox="0 0 420 200" role="img" aria-label="Two passes pulled into line by loop-closure pairs">
+<g stroke="var(--line)" stroke-width="10" stroke-linecap="round"><path d="M30 60 H390"/><path d="M30 150 H390"/></g>
+<g stroke="var(--cpu)" stroke-width="3" stroke-linecap="round"><path d="M30 60 H390"/><path d="M30 140 H390" opacity=".35"/><path d="M30 150 H390"/></g>
+<g stroke="var(--tree)" stroke-width="2.5" stroke-dasharray="5 4"><path d="M110 64 V146"/><path d="M210 64 V146"/><path d="M310 64 V146"/></g>
+<text x="30" y="40">line 6</text><text x="30" y="185">line 7: offset before (faint) and after the trial adjustment</text>
+</svg></div>
+</div>
+</section>
+
+<section class="band sec" id="end">
+<div class="wrap two">
+<div>
+<span class="tag">8 · End of the flight, and after it</span>
+<h2>The final map, then evaluation only</h2>
+<ul>
+<li><b>Final map</b>: the last loop-closure checks in batches of at most 6 lines, duplicates merged, the adjustment swept over blocks of 3 consecutive lines, overlapping trees removed until none remain. Orin 42 s, desktop 14 s.</li>
+<li><b>Outputs</b>: <code>trees.csv</code> / GeoJSON (ID, position, fused outline, NDVI, PRI, confidence), every crown sighting and capture, <code>poses.npz</code> (6-DoF poses and points).</li>
+<li><b>After the flight</b>, never live: the mosaic from the final poses on the run's canopy surface, the live-mapping video, and the comparison with the Pix4D orthomosaic.</li>
+</ul>
+</div>
+<div class="scroll"><table>
+<tr><th>Flight 0011 against Pix4D</th><th class="n">3D map</th><th class="n">2D map</th></tr>
+<tr><td>Capture position, median / p90</td><td class="n">1.5 / 5.6 m</td><td class="n">2.8 / 9.0 m</td></tr>
+<tr><td>Offset between passes</td><td class="n">0.85 m</td><td class="n">1.9 m</td></tr>
+<tr><td>IDs per orthomosaic crown</td><td class="n">1.76</td><td class="n">2.19</td></tr>
+<tr><td>Cross-pass sightings on another crown, near nadir</td><td class="n">12%</td><td class="n">21%</td></tr>
+<tr><td>Confident trees matched one-to-one (chance 28%)</td><td class="n">54%</td><td class="n">43%</td></tr>
+</table></div>
+</div>
+</section>
+
+<section class="band sec" id="budget">
+<div class="wrap">
+<h2>Per capture on the Orin: transect or not</h2>
+<div class="scroll"><table>
+<tr><th>Median per capture</th><th class="n">On a transect</th><th class="n">Outside the gate</th></tr>
+<tr><td>Prep thread: radiance, alignment, composite</td><td class="n">68 ms</td><td class="n">67 ms</td></tr>
+<tr><td>Main thread: XFeat features</td><td class="n">92 ms</td><td class="n">97 ms</td></tr>
+<tr><td>Main thread: crown detection</td><td class="n">383 ms</td><td class="n">–</td></tr>
+<tr><td>Post thread: overlap removal, NDVI / PRI, saving</td><td class="n">139 ms</td><td class="n">12 ms</td></tr>
+<tr><td>Main thread: pair matching, non-keyframe / keyframe</td><td class="n">0.19 / 0.50 s</td><td class="n">0.24 / 0.60 s</td></tr>
+<tr><td>Mapper: 3D checks, window adjustment, crown links</td><td class="n">186 ms</td><td class="n">151 ms</td></tr>
+<tr><td>Loop-closure check at a line end</td><td class="n">–</td><td class="n">0.7–1.65 s</td></tr>
+<tr><td>Busy share: main thread / mapper</td><td class="n">47% / 15%</td><td class="n">22% / 14%</td></tr>
+</table></div>
+<p class="note" style="margin-top:12px">Orin Nano at 15 W, JetPack 6, PyTorch FP32; flight 0011SET replayed in real time, 2026-11-30. Against the first live 3D version: main thread 1.27 → 0.86 s per mapped capture, worst latency 12.0 → 2.0 s, front-end memory 2.2 → 1.75 GB.</p>
+</div>
+</section>
+
+<script>
+{
+const V={
+transect:{span:1250,ticks:[0,250,500,750,1000,1250],unit:"s",cap:"Keyframe capture IMG_0152 on line 7, a slow pass (next capture 2.1 s later; 0.7–0.9 s on the fast passes). Post and mapper run beside the main thread.",
+lanes:[["Prep thread","CPU",[[30,91,"cpu","61"]]],
+["Main thread","GPU",[[92,186,"gpu","XFeat 94"],[186,580,"gpu","Crown detection 382"],[580,794,"gpul","2 consecutive 214"],[796,1168,"gpul","4 cross-line pairs 372"]]],
+["Post thread","CPU",[[581,727,"cpu","Post 146"]]],
+["Mapper","process, CPU",[[797,973,"cpu","Capture 176"],[974,994,"cpu",""],[995,1013,"cpu",""],[1078,1104,"cpu",""],[1168,1193,"cpu",""]]]],marks:[30]},
+gate:{span:5300,ticks:[0,1000,2000,3000,4000,5000],unit:"s",cap:"Captures 141 and 142 in the turn at the end of line 6 (localisation only, no detection), then 143 back on a transect. The mapper's loop closure for line 6 fits in the turn.",
+lanes:[["Prep thread","CPU",[[25,102,"cpu",""],[2073,2130,"cpu",""],[4286,4343,"cpu",""]]],
+["Main thread","GPU",[[103,211,"gpu",""],[211,447,"gpul",""],[447,882,"gpul",""],[2131,2233,"gpu",""],[2233,2471,"gpul",""],[2471,2843,"gpul",""],[4344,4839,"gpu","Crowns"],[4840,5046,"gpul",""]]],
+["Post thread","CPU",[[212,224,"cpu",""],[2234,2241,"cpu",""],[4840,4999,"cpu",""]]],
+["Mapper","process, CPU",[[447,906,"cpu",""],[2225,3858,"cpu","Loop closure, line 6: 1.63 s"],[3859,4103,"cpu",""],[5048,5242,"cpu",""]]]],marks:[25,2073,4286]}};
+const tl=document.getElementById("tl"),cap=document.getElementById("tlcap");
+const pct=(t,s)=>(100*t/s).toFixed(2)+"%";
+function show(k){
+const v=V[k];
+const lanes=v.lanes.map(([n,s,bars],i)=>`<div class="lane"><div class="ln"><b>${n}</b><span>${s}</span></div><div class="track">${i===0?v.marks.map(m=>`<i class="mark" style="left:${pct(m,v.span)}"></i>`).join(""):""}${bars.map(([a,b,c,t])=>`<div class="bar ${c}" style="left:${pct(a,v.span)};width:max(3px,${pct(b-a,v.span)})" title="${b-a} ms">${t}</div>`).join("")}</div></div>`).join("");
+const ax=`<div class="axis">${v.ticks.map(t=>`<i style="left:${pct(t,v.span)}">${t===0?"0 s":(t/1000)+(t===v.ticks[v.ticks.length-1]?" s":"")}</i>`).join("")}</div>`;
+tl.innerHTML=lanes+ax;cap.textContent=v.cap;
+for(const b of document.querySelectorAll(".switch button"))b.setAttribute("aria-pressed",String(b.id==="v-"+k));
+}
+document.getElementById("v-transect").addEventListener("click",()=>show("transect"));
+document.getElementById("v-gate").addEventListener("click",()=>show("gate"));
+show("transect");
+}
+</script>

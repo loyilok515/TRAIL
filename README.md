@@ -1,28 +1,47 @@
 # TRAIL: Tree Recognition And Incremental Live mapping
 
 TRAIL detects tree crowns in raw MicaSense RedEdge multispectral drone captures and builds a map of the trees during
-the flight. It runs on an onboard Jetson Orin Nano.
+the flight, on an onboard Jetson Orin Nano.
 
-**Per capture:**
-- the five bands are corrected to reflectance and aligned;
-- a Mask R-CNN delineates the crowns on an RGB composite;
-- NDVI is computed over each crown, and PRI over each crown's sunlit foliage.
+- **Per capture:** the bands are corrected to reflectance and aligned; a Mask R-CNN delineates the crowns on an RGB
+  composite; NDVI is computed over each crown, and PRI over its sunlit foliage.
+- **Per flight:** a live 3D map. Each capture gets a 6-DoF pose from GPS, the drone's attitude and XFeat feature tracks,
+  refined by bundle adjustment; loop closures between passes are decided at each line end. Every tree gets one ID and
+  a 3D position.
 
-**Per flight:** a live 3D map. Each capture gets a 6-DoF pose, from GPS, the drone's attitude and XFeat feature
-tracks between overlapping captures, refined by bundle adjustment. Loop closures between passes are decided at each
-line end. Every tree gets one ID and a 3D position.
+This is the final, standalone version of the AER1515 project.
 
-This package is the final, standalone version of the AER1515 project.
-- **Results:** `docs/results.md`.
-- **The 3D mapping:** `docs/live3d_changes.md` (every change from the earlier 2D mapper and why) and
-  `docs/jetson_live3d.md` (the Jetson tests).
-- **Research history:** every experiment and its numbers are in `../live_detectree/CLAUDE.md`.
-- **The earlier package** (2D mapper), its results and the research tests: `backup/2026-11-30/` (gitignored).
+| Read | For |
+|---|---|
+| `docs/pipeline_explained.html` | each section of the onboard pipeline, its settings and its measured cost on the Orin (open in a browser) |
+| `docs/results.md` | the key results and the checks of this package |
+| `docs/live3d_changes.md` | every change from the earlier 2D mapper, and why |
+| `docs/jetson_live3d.md` | the Jetson tests of the live 3D pipeline |
+| `scripts/JETSON_TEST.md` | how to run the Jetson test |
+| `../live_detectree/CLAUDE.md` | the research history: every experiment and its numbers |
 
-### The onboard workflow (what a replay runs)
+## Quick start
 
-A replay is one process with four threads (the camera stand-in and the front-end's three stages) plus a separate
-mapper process. On a live flight the camera's captures replace the replay thread; everything after it is the same.
+```bash
+conda activate detectree2                        # the development environment (~/miniconda3/envs/detectree2)
+python -m trail preflight                        # packages, GPU; with scripts/EXPECTED_DATA.json also the data
+python -m trail replay -c configs/smoke.yaml     # installation check: 30 captures as fast as possible (~1 min)
+jupyter lab notebooks/results.ipynb              # makes every part of results/ (or run it headless:)
+jupyter nbconvert --to notebook --execute notebooks/results.ipynb --output-dir results --output results_executed.ipynb
+```
+
+The notebook runs the detector evaluations, the real-time replays of 0011SET and 0010SET, their comparison with the
+Pix4D mosaic and the 0011 video: about 15 minutes on an RTX 4070. Its last full run (2026-12-01) finished without an
+error and reproduced the maps byte for byte (`docs/results.md`).
+
+The repository is a git repository (branch `main`). `.gitignore` keeps out `data/`, `results/`, `backup/`, `dist/`, the
+returned Jetson results and the model weights, so only code, pages and docs are tracked.
+
+## The onboard pipeline (what a replay runs)
+
+A replay is one process with four threads (the camera stand-in and the front-end's prep, main and post threads) plus
+a separate mapper process. On a live flight the camera's captures replace the replay thread; everything after it is
+the same. Each stage is explained, with drawings and the Orin timeline, in `docs/pipeline_explained.html`.
 
 ```
 +-------------------------+          +---------------------------------------------------------------------------+
@@ -56,28 +75,30 @@ mapper process. On a live flight the camera's captures replace the replay thread
                  poses.npz (6-DoF poses, points), map stills, evaluation.md, runtime/runtime.md
 ```
 
-**What it costs on the Jetson** (flight 0011, scalable version, 15 W; `docs/jetson_live3d.md`):
+**Measured on the Jetson** (Orin Nano, 15 W, flight 0011 in real time; `docs/jetson_live3d.md`):
 
-| | Orin |
-|---|---|
-| Main thread per mapped capture: XFeat 93 ms, detection 383 ms, matching ~85-100 ms per pair | ~0.86 s |
-| Prep thread (radiance, alignment, composite) / post thread (overlap removal, NDVI / PRI, saving) | ~65 / ~135 ms |
-| Mapper per capture message: median / max | 180 / 313 ms |
-| Loop-closure check at a line end (level from capture ~140 on) | 1.5-1.65 s |
-| Latency, capture -> its trees in the map: median / p90 / max | 0.96 / 1.25 / 2.04 s |
-| Transitions between passes where every queue emptied | 12 of 12 |
-| Peak memory: front-end / mapper | 1.75 / 0.13 GB |
+| Per capture, median | On a transect | Outside the transect gate |
+|---|---|---|
+| Prep thread (CPU): radiance, alignment, composite | 68 ms | 67 ms |
+| Main thread (GPU): XFeat features + crown detection | 92 + 383 ms | 97 ms (no detection) |
+| Post thread (CPU): overlap removal, NDVI / PRI, saving | 139 ms | 12 ms |
+| Main thread (GPU): pair matching, non-keyframe / keyframe | 0.19 / 0.50 s | 0.24 / 0.60 s |
+| Mapper process (CPU): 3D checks, window adjustment, crown links | 186 ms | 151 ms |
+| Loop-closure check at a line end | – | 0.7–1.65 s |
 
-- **The capture's own work runs first.** Pair matching waits in a queue and runs whenever no capture is waiting.
-- **The mapper sees captures in order.** A capture's message leaves once its consecutive pairs are matched and its
-  crowns are done.
-- **The sustainable ground speed is about 8 m/s** at 0011's 7 m capture spacing (0.86 s of main-thread work per mapped
-  capture). Faster passes build a short queue that clears in the turns: no backlog builds up over the flight.
-- **The cost does not grow with the field:** loop closures adjust only the lines being closed, keyframe features are
-  capped in RAM, and duplicate searches use a grid. A 968-capture synthetic field (0011 x 4, desktop at 4x real time)
-  stayed bounded.
+- **No backlog builds up.** The main thread averages 0.86 s per mapped capture, enough for about 8 m/s at 0011's 7 m
+  capture spacing; faster passes build a short queue that clears in the turns. Every queue emptied in 12 of 12 turns;
+  a capture's trees are in the map 0.96 s after its release (median; max 2.0 s).
+- **The cost does not grow with the field:** loop closures adjust only the lines being closed, at most 100 keyframes'
+  features stay in RAM, and duplicate searches use a grid. A 968-capture synthetic field (0011 x 4, desktop at 4x real
+  time) stayed bounded.
+- **Peak memory:** front-end 1.75 GB, mapper 0.13 GB.
 
-![Runtime of the 0011 replay on the Jetson, scalable version](docs/figures/live3d_runtime_0011SET_orin_scalable.png)
+![Runtime of the 0011 replay on the Jetson](docs/figures/live3d_runtime_0011SET_orin_scalable.png)
+
+**Scalability switches** (`mapping` in `config.yaml`; each off gives the first live 3D version): `scale` (871 x 640),
+`cpu_worker` (prep and post threads), `keyframes` / `kf_ram_max`, `closure_region`, `final_adjust`,
+`final_batch_lines`, `grid_search`, `malloc_trim_every`, `cross_every_s` (0: loop closures at line ends only).
 
 ## Folder layout
 
@@ -86,31 +107,32 @@ mapper process. On a live flight the camera's captures replace the replay thread
 | `config.yaml` | **the configuration page**: every setting of every command, each with its default and a comment (no command-line flags) |
 | `configs/` | pages for every run of `results/` and common tasks (`configs/README.md`) |
 | `notebooks/results.ipynb` | runs the commands that make each part of `results/`, and shows it |
-| `trail/` | the Python package; `python -m trail <command>` |
+| `trail/` | the Python package; `python -m trail <command>` (`python -m trail -h` lists them) |
 | `trail/core/` | MicaSense TIFF parsing, radiometry, alignment, composites, camera geometry, Mask R-CNN inference, overlap removal, XFeat (vendored, Apache-2.0) |
 | `trail/data/` | `calibrate` (a new flight), `images` (composite image sets) |
 | `trail/labelling/` | pre-annotations, label packages for CVAT |
 | `trail/training/` | fine-tuning, evaluation on the test labels (also on the pipeline's own input), per-flight prediction |
-| `trail/mapping/` | the onboard pipeline: replay, front-end, mapper (3D), bundle adjustment, outputs, evaluation, runtime, video, mosaic |
+| `trail/mapping/` | the onboard pipeline: replay (`run.py`), front-end, mapper, bundle adjustment, outputs, evaluation, runtime, video, mosaic |
 | `trail/groundtruth/` | the Pix4D orthomosaic as ground truth: crowns on the mosaic, capture registration to it, map comparison |
 | `trail/results/` | the scripts that assemble `results/` (`results-detection`, `results-mapping`) |
 | `trail/bundle.py` | the Jetson test: code-only tarball, data manifest, preflight, results zip |
 | `scripts/` | `run_jetson.sh` and `JETSON_TEST.md` (the Jetson test), `EXPECTED_DATA.json` (made by `trail bundle`) |
-| `docs/` | results, the 3D mapping's changes and Jetson tests, figures |
+| `docs/` | the pipeline explainer, results, the 3D mapping's changes and Jetson tests, figures |
 | `data/` | gitignored inputs, below |
-| `data/flights/<flight>/` | `raw/`: **the raw image set**, MicaSense captures as on the SD card (five bands; 0010-0012: the 424 captures at mission altitude); `calib/` (maps.npz, meta.json, camera.json); `reference/` (offline crowns) |
+| `data/flights/<flight>/` | `raw/`: **the raw image set**, MicaSense captures as on the SD card (0010-0012: the 424 captures at mission altitude); `calib/` (maps.npz, meta.json, camera.json); `reference/` (offline crowns) |
 | `data/labels/` | hand labels (COCO): trainval (27 frames, 444 crowns), test (15 frames, 282 crowns), split, labelling rules |
 | `data/images/` | the preprocessed image sets, made from the raw set by `trail images`: `rgb/` (the detector input), `ms5/` (5-band, comparison study), `manifest.csv`. Bit-identical to the images the models were trained and tested on |
 | `data/mosaic/` | the ground truth: Pix4D orthomosaic bands of flights 0010 / 0011, its crowns, capture-to-mosaic registrations |
 | `models/` | `pretrained/` (detectree2 250312_flexi, the fine-tuning start), `trail_rgb/` (the final detector), `trail_ms5/` (5-band comparison model); weights gitignored |
 | `results/` | gitignored: everything the commands write (below) |
-| `backup/2026-11-30/` | gitignored: the earlier package (2D mapper), its results, the research tests (`mapping_tests/`) and the tarballs |
+| `dist/` | gitignored: Jetson tarballs (`trail bundle`) |
+| `backup/2026-11-30/` | gitignored: the earlier package (2D mapper), its results, the research tests (`mapping_tests/`) and the earlier tarballs |
 
 ## Setup
 
 - **Desktop:** Python 3.10+, PyTorch with CUDA, detectron2, detectree2 (training and pre-annotation only), pycocotools,
-  opencv-python >= 4.5 (USAC), numpy, rasterio, matplotlib, PyYAML, ffmpeg (video). The development environment was
-  conda `detectree2` (`~/miniconda3/envs/detectree2`); Jupyter for the notebook.
+  opencv-python >= 4.5 (USAC), numpy, rasterio, matplotlib, PyYAML, ffmpeg (video), Jupyter (the notebook). The conda
+  environment `detectree2` has all of them.
 - **Jetson (replay only):** JetPack 6, NVIDIA's PyTorch, detectron2 from source, pycocotools, opencv-python >= 4.5,
   numpy, PyYAML. The replay needs no scipy, shapely, pyproj, rasterio or exiftool: TIFF tags, UTM and the bundle
   adjustment are implemented in the package.
@@ -169,7 +191,7 @@ Everything starts from the raw captures:
 | 11. Mosaic of a run (after the flight) | `mosaic` | `mosaic` | `<run>/mosaic/ortho.tif`, `ortho_preview.jpg` |
 | 12. Ground truth (0010 / 0011) | `mosaic-crowns`, `register-mosaic`, `compare-mosaic` | `groundtruth` + one per command | `results/groundtruth/` |
 | 13. Results | `results-detection`, `results-mapping` | `results` | `results/detection/comparison/`, `results/mapping/` |
-| Jetson test | `bundle`, `preflight`; `scripts/run_jetson.sh` | `bundle` | `dist/trail_<date>_code.tar.gz` |
+| Jetson test | `bundle`, `preflight`; `scripts/run_jetson.sh` | `bundle` | `dist/trail_<date>_code.tar.gz` (gitignored) |
 
 Also:
 - `remap`: reruns only the mapper on a replay's saved messages and matches, with the page's mapping settings (a quick
@@ -220,8 +242,7 @@ pairs it against `trail_rgb`. The shipped `trail_ms5` is that model.
 Detector runs compared: the pretrained detectree2 model, `trail_rgb` (the final detector), `trail_ms5` (5-band), and
 `trail_rgb` on the pipeline's own 871 x 640 input.
 
-**Can every result be recreated from scripts? Yes, for everything computed,** given `data/` and the weights in
-`models/`:
+**Every computed result can be recreated from the scripts,** given `data/` and the weights in `models/`:
 
 | Result | Script | Exact? |
 |---|---|---|
@@ -242,14 +263,14 @@ Detector runs compared: the pretrained detectree2 model, `trail_rgb` (the final 
 `python -m trail bundle` writes `dist/trail_<date>_code.tar.gz`: the package, pages and `scripts/`, plus
 `scripts/EXPECTED_DATA.json`, a manifest of the flight data and model the run needs. The data is not in the tarball:
 it is copied on the Jetson from an earlier extraction, and `python -m trail preflight` checks it against the
-manifest. On the Jetson, `scripts/run_jetson.sh` runs the test:
-- it drops another environment's torch from `LD_LIBRARY_PATH` and clears `PYTHONPATH`;
+manifest. On the Jetson, `scripts/run_jetson.sh`:
+- drops another environment's torch from `LD_LIBRARY_PATH` and clears `PYTHONPATH`;
 - runs the preflight, then flight 0011SET in real time with tegrastats;
 - writes the runtime analysis and a results folder + zip to send back.
 
 The steps are in `scripts/JETSON_TEST.md`, with the earlier tarballs and the torch export issue.
 
-## The pieces
+## The other pieces
 
 **Composites.** The detector reads the **RGB composite**: 528 / 570 / 645 nm as B / G / R (there is no true blue band),
 rendered like a camera photo.
@@ -301,37 +322,6 @@ paths:
 - `predict` runs a model on every capture of a flight (1000 proposals, as the evaluation). The replay's
   `evaluation.md` compares its crowns with these (resized to the run's image size).
 
-**Mapping (live 3D).** `trail/mapping/`; every change from the 2D mapper and why: `docs/live3d_changes.md`.
-- **Front-end** (`frontend.py`): three stages on three threads.
-  - prep (CPU): radiance at full size, area downsample to 871 x 640, alignment, RGB composite.
-  - main (GPU): XFeat features, transect gate and lines, keyframes, partners, Mask R-CNN; queued pair matching
-    whenever no capture is waiting.
-  - post (CPU): overlap removal, NDVI / PRI, saving the frame and masks.
-  - Pairs are matched only (XFeat, keeping keypoint identities); the mapper checks them.
-- **Keyframes:** a capture is a keyframe when its footprint overlaps the last keyframe's by less than 60%, or a new line
-  starts (every 2nd capture on 0011). Every capture is matched to its 1-2 previous captures. Only keyframes keep their
-  features and queue loop-closure pairs, and at most 100 keyframes' features stay in RAM (the rest on disk).
-- **Mapper** (`mapper.py`, a separate process): 6-DoF pose per capture.
-  - Prior: the GPS tag and the drone's DLS attitude x the camera's fixed mount (pitch +10.15, roll -2.09 deg).
-  - Each pair checked in 3D: matches gated around the current poses' prediction, essential-matrix RANSAC (USAC), a
-    failed pair checked again around a 2D similarity. Accepted inliers become feature tracks.
-  - Sliding-window bundle adjustment per capture (12 captures); canopy surface from the points.
-  - Trees are 3D points triangulated from their crowns; crown outlines are projected at their tree's height. Crowns
-    are linked through the poses, shifted by the pair's own matches near each crown.
-- **Loop closures, at each line end:** the pending pairs of each line pair go into a trial adjustment over the lines
-  being closed (the rest of the map held). Pairs whose observations then fit (median <= 2.5 px) are accepted, the
-  region is adjusted, and the trees they link are merged. At the end of the flight: the last checks in batches of 6
-  lines, duplicates merged, the final adjustment swept over blocks of 3 lines, overlapping trees removed.
-- **Confidence:** trees get a confidence flag (enough sightings, detected in enough of the captures that saw them).
-- **Outputs:**
-  - CSV / GeoJSON per tree (position, fused outline, NDVI, PRI, confidence), per crown sighting and per capture;
-  - the 6-DoF poses and points (`poses.npz`), map stills, `evaluation.md`, `runtime/runtime.md`.
-  - The mosaic and the video are drawn after the flight (`trail mosaic`, `trail video`), never live.
-- **Scalability switches** (`mapping` in `config.yaml`; each off gives the first live 3D version):
-  - `scale`, `cpu_worker`, `keyframes` / `kf_ram_max`;
-  - `closure_region`, `final_adjust`, `final_batch_lines`, `grid_search`;
-  - `malloc_trim_every`, `cross_every_s`.
-
 **Ground truth.** A Pix4D orthomosaic of flights 0010 / 0011 (no mosaic exists for 0012).
 - `mosaic-crowns` renders the mosaic as an RGB composite, matched in brightness to the training images. It runs the
   model on frame-sized tiles with 300 px overlap: 183 crowns, 159 not cut by the mosaic's edge.
@@ -352,13 +342,13 @@ paths:
 
 - Absolute PRI on these flights is biased: 528 nm reads 3-5x low and 570 nm ~3x high. Only differences between trees
   are meaningful until the band calibration is checked.
-- Trees are still split across passes, though less than with the 2D mapper: 1.70 IDs per mosaic crown on 0011 (2D:
-  2.19), and 12% of near-nadir cross-pass sightings on a different crown (2D: 21%).
-- The Jetson places the passes worse than the desktop (pass offset 1.6 m vs 0.9 m on 0011), from the mapper's
+- Trees are still split across passes, though less than with the 2D mapper: 1.76 IDs per orthomosaic crown on 0011
+  (2D: 2.19), and 12% of near-nadir cross-pass sightings on a different crown (2D: 21%).
+- The Jetson places the passes worse than the desktop (pass offset 1.6 m vs 0.9 m on 0011). The cause is the mapper's
   arithmetic there (OpenCV 4.11 vs 5.0, BLAS), not its input: the Jetson's own messages remapped on the desktop give
   the desktop's placement (`docs/jetson_live3d.md`).
-- The front-end's main thread is the limit: ~0.86 s per mapped capture on the Jetson (detection ~45%, matching ~43%),
-  about 8 m/s at 7 m capture spacing. The next levers are a faster detector (TensorRT / FP16) and cheaper matching.
+- The main thread is the limit: ~0.86 s per mapped capture on the Jetson (detection ~45%, matching ~43%), about
+  8 m/s at 7 m capture spacing. The next levers are a faster detector (TensorRT / FP16) and cheaper matching.
 - The final map takes ~42 s on the Jetson after the last capture (the line-block sweep).
 - `transect_yaw: null` reads the whole flight's yaws before the replay (a stand-in for the mission plan). Give the
   mission bearing for a live flight.

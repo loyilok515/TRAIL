@@ -95,7 +95,8 @@ gone. Outputs are in `results/`.
 | `remap` of the new 0011 run (same machine) | the run's map, poses and points exactly |
 | `evaluate` trail_rgb, trail_ms5, pretrained | scores and test predictions byte-identical to the 2026-11-25 evaluation |
 | `video` 0011 | the mapper re-run with the per-capture record reproduces the live map; 2460 frames, 10 fps |
-| Smoke test, `notebooks/results.ipynb` cells, `trail bundle` | 30 captures (15 keyframes); every result the notebook shows exists; the code-only tarball (5.8 MB) passes its preflight and runs the smoke test and `scripts/run_jetson.sh` from its extraction |
+| Smoke test, `trail bundle` | 30 captures (15 keyframes); the code-only tarball (5.8 MB) passes its preflight and runs the smoke test and `scripts/run_jetson.sh` from its extraction |
+| `notebooks/results.ipynb`, run headless with nbconvert (2026-12-01) | every cell ran without an error; the replays again gave byte-identical 0011 / 0010 maps, and the video reproduced the live map (`results/results_executed.ipynb`) |
 
 ## Checks of the 2D package against the original project (2026-11-25, now in `backup/2026-11-30/`)
 
