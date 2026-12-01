@@ -1,0 +1,15 @@
+# Labelling a new site (after `calibrate` and `images` for its flights; frame names are <flight>_IMG_xxxx):
+#   python -m trail preannotate   -c configs/labelling.yaml   # pretrained model -> COCO pre-annotations
+#   python -m trail label-package -c configs/labelling.yaml   # frames to label, display images, COCO for CVAT
+# Then label in CVAT (import steps in trail/labelling/package.py), export COCO 1.0 into data/labels, and train.
+preannotate:
+  model: pretrained
+  frames: ["MyFlight_*"]
+  out: results/preannotate/myflight.json
+label_package:
+  split: null
+  parts: {test: null, trainval: ["MyFlight_*"]}   # null leaves the default `test` part out
+  min_dist_m: {trainval: 12.0}
+  preannotations: results/preannotate/myflight.json
+  preannotated_parts: [trainval]
+  out: results/label_package_myflight

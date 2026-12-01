@@ -1,0 +1,9 @@
+# TEST ONLY (desktop): a larger synthetic field. Flight 0011SET repeated 4 times side by side (968 captures, each copy
+# shifted east beyond the previous one and flown after it), at 4x real time (about the Orin's load on the mapper).
+# Shows how runtime and memory grow with the number of captures (runtime/runtime.md, "growth").
+#   python -m trail replay -c configs/tiled.yaml    # -> results/tests/tiled4_x4 (~25 min)
+flight: 0011SET
+flight_settings:
+  0011SET: {line_heading: track}
+replay: {out: results/tests/tiled4_x4, save_matches: false, tile: {n: 4}}
+mapping: {speed: 4.0}

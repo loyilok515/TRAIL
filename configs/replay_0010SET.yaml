@@ -1,0 +1,6 @@
+# Flight 0010SET in real time: the fast flight (~10 m/s, a capture every 0.9 s), the highest capture rate of the three.
+#   python -m trail replay -c configs/replay_0010SET.yaml    # -> results/mapping/0010SET (~3 min)
+# Its map is scored with the camera mount fitted on 0011 (the default mount is 0010's own fit).
+flight: 0010SET
+flight_settings:
+  0010SET: {mount_pitch_deg: 9.62, mount_roll_deg: -2.73}

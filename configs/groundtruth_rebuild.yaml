@@ -1,0 +1,12 @@
+# Rebuild the ground truth from the mosaic (data/mosaic ships the results), then score a run with it:
+#   python -m trail mosaic-crowns   -c configs/groundtruth_rebuild.yaml  # -> results/groundtruth/mosaic
+#   python -m trail register-mosaic -c configs/groundtruth_rebuild.yaml  # -> results/groundtruth/registration_0011SET
+#   python -m trail compare-mosaic  -c configs/groundtruth_rebuild.yaml  # the replay of 0011SET (results/mapping/0011SET) vs the mosaic
+flight: 0011SET
+flight_settings:
+  0011SET: {line_heading: track}
+groundtruth:
+  crowns: results/groundtruth/mosaic/crowns.geojson
+  registration: results/groundtruth/registration_{flight}/registration.csv
+compare_mosaic:
+  out: results/groundtruth/mapping_0011SET_own_groundtruth

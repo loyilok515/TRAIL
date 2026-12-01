@@ -1,0 +1,4 @@
+# Regenerate both composite image sets from the raw captures (RGB composite and the 5-band comparison set), into
+# results/ so the shipped training images in data/images stay as they are. They match the shipped ones within 1 level.
+#   python -m trail images -c configs/images_both.yaml
+images: {kinds: [rgb, ms5], out: results/images}

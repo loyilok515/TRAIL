@@ -1,0 +1,9 @@
+# The comparison study: the same recipe on the 5-band composite (680 / 900 nm first-layer weights start at zero).
+#   python -m trail train    -c configs/train_ms5.yaml
+#   python -m trail evaluate -c configs/train_ms5.yaml
+train:
+  name: trail_ms5_retrained
+  input: ms5
+evaluate:
+  models: [results/training/trail_ms5_retrained/model]
+  paired_with: trail_rgb

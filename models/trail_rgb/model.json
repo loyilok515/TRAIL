@@ -1,0 +1,75 @@
+{
+ "run": "R2b_finetune_E",
+ "input": "rgb",
+ "threshold": 0.75,
+ "weights": "train_manual/E_finetune/model_1.pth",
+ "config": "train_manual/E_finetune/config.yaml",
+ "expected_vs_hand_labels": {
+  "crowns": 276,
+  "precision": 0.815,
+  "recall": 0.862,
+  "F1": 0.838
+ },
+ "bands_bgr_nm": [
+  528,
+  570,
+  645
+ ],
+ "name": "trail_rgb",
+ "note": "Mask R-CNN R-101 FPN fine-tuned from detectree2 250312_flexi on the RGB composite (run R2b E, seed 1)",
+ "rgb": {
+  "bands_bgr_nm": [
+   528,
+   570,
+   645
+  ],
+  "gain": [
+   20.58209800720215,
+   2.1150074005126953,
+   3.2956650257110596
+  ],
+  "white": 1.492182970046997,
+  "transfer": "sRGB",
+  "precision": "full (float32) values of the scripts that made the training images; earlier copies were rounded to 4 decimals"
+ },
+ "ms5": {
+  "bands_nm": [
+   528,
+   570,
+   645,
+   680,
+   900
+  ],
+  "gain": [
+   20.58209800720215,
+   2.1150074005126953,
+   3.2956650257110596,
+   4.572535991668701,
+   5.955343723297119
+  ],
+  "white": [
+   1.492182970046997,
+   1.492182970046997,
+   1.492182970046997,
+   1.522632360458374,
+   1.5171844959259033
+  ],
+  "transfer": "sRGB",
+  "precision": "full (float32) values of the scripts that made the training images; earlier copies were rounded to 4 decimals"
+ },
+ "match_linear": {
+  "rgb": [
+   0.17068,
+   0.1616,
+   0.119
+  ],
+  "ms5": {
+   "528": 0.17068,
+   "570": 0.1616,
+   "645": 0.119,
+   "680": 0.10383,
+   "900": 0.50335
+  },
+  "source": "mean linear (inverse sRGB) value of every 5th composite of flight 0011SET (49 images)"
+ }
+}

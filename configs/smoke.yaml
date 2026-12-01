@@ -1,0 +1,8 @@
+# Installation check: the first 30 captures of 0011SET, as fast as possible (~1 min on the desktop, ~2 on the Jetson).
+# Its timing means nothing.
+#   python -m trail replay -c configs/smoke.yaml    # -> results/smoke
+flight: 0011SET
+flight_settings:
+  0011SET: {line_heading: track}
+replay: {out: results/smoke, evaluate: false, runtime: false, save_matches: false}
+mapping: {speed: 0, max_captures: 30}

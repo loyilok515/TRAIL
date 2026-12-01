@@ -1,0 +1,6 @@
+# The final model, the 5-band comparison model and the pretrained model on the validation and test frames, the other
+# two paired against trail_rgb:
+#   python -m trail evaluate -c configs/evaluate_models.yaml   # -> results/detection/evaluation/<model>/ (~10 min)
+evaluate:
+  models: [trail_rgb, trail_ms5, pretrained]
+  paired_with: trail_rgb

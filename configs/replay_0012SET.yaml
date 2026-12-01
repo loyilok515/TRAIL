@@ -1,0 +1,3 @@
+# Flight 0012SET in real time (no Pix4D mosaic: label-free evaluation only).
+#   python -m trail replay -c configs/replay_0012SET.yaml    # -> results/mapping/0012SET
+flight: 0012SET

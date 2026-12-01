@@ -1,0 +1,8 @@
+# The final model on the onboard pipeline's own input: the validation and test frames rebuilt from the raw captures
+# through the onboard preprocessing at 871 x 640 (mapping.scale 0.6941), scored at the labels' size, paired against
+# trail_rgb on the image set (run evaluate_models.yaml first):
+#   python -m trail evaluate -c configs/evaluate_pipeline_input.yaml   # -> results/detection/evaluation/trail_rgb_871x640
+evaluate:
+  models: [trail_rgb]
+  pipeline_scale: 0.6941
+  paired_with: trail_rgb

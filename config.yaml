@@ -1,0 +1,380 @@
+# =======================================================================================================================
+# TRAIL configuration page
+#
+# Every setting of every command is on this page; there are no command-line flags. Run from the TRAIL folder:
+#     python -m trail <command>                      # reads this page
+#     python -m trail <command> -c configs/x.yaml    # another page (keys it leaves out take the defaults below)
+# Each section belongs to one command (named in its heading). A key left out takes its default, which is the value
+# written here. Unknown keys are an error, so a typo cannot pass silently. Relative paths are relative to the TRAIL
+# folder (or to a top-level `root:` if a page sets one).
+# =======================================================================================================================
+
+# ---- shared by every command -----------------------------------------------------------------------------------------
+paths:
+  flights: data/flights      # one folder per flight: raw/ (MicaSense captures), calib/, reference/
+  labels: data/labels        # hand labels (COCO), split, labelling rules
+  images: data/images        # composite image sets: rgb/, ms5/, manifest.csv
+  mosaic: data/mosaic        # Pix4D orthomosaic of flights 0010 / 0011 (the ground truth)
+  models: models             # model folders: model.pth, config.yaml, model.json
+  results: results           # everything the commands write
+flight: 0011SET              # the flight that calibrate / predict / replay / remap / video / register / compare work on
+model: trail_rgb             # the model folder under paths.models (trail_rgb: the final detector)
+device: cuda                 # cuda | cpu
+# ---- new flight: calibration (trail calibrate) -----------------------------------------------------------------------
+calibrate:
+  raw: null                  # raw MicaSense captures (IMG_xxxx_<band>.tif, any layout); null = data/flights/<flight>/raw.
+                             # A folder elsewhere: the captures kept by the altitude gate are hard-linked into the flight folder
+  out: null                  # null = data/flights/<flight>/calib
+  overwrite: false           # an existing calibration is only replaced when true
+  below_max_m: 8.0           # altitude gate: keep captures within this of the flight's highest GPS altitude
+  band_roles: {528: 528, 570: 570, 645: 645, 680: 680, 900: 900}   # pipeline role -> camera band (nm). Another
+                             # RedEdge, e.g.: {528: 560, 570: 560, 645: 668, 680: 717, 900: 840} (no PRI without a 531 nm band)
+  composite: model           # composite constants: model (the model's own: same camera) | bare (this flight's bare ground,
+                             # NDVI < 0.1) | match (gains matching the model's training brightness: other camera, closed canopy)
+  pairs: 80                  # capture pairs for the heading / scale fit
+  baselines_m: [5.0, 10.0]   # GPS distance between the two captures of a pair (frames must still overlap)
+  max_turn_deg: 20.0         # no pair across a turn
+  scale_from: grid           # grid (joint search of yaw offset and ground resolution) | ratio (median GPS step / image shift)
+
+# ---- composite image sets (trail images) -----------------------------------------------------------------------------
+images:
+  flights: [0010SET, 0011SET, 0012SET]
+  kinds: [rgb]               # rgb: the RGB composite (detector input); ms5: the 5-band composite (comparison study only)
+  out: null                  # null = paths.images; writes rgb/<flight>_IMG_xxxx.png, ms5/<name>.tif, manifest.csv
+  workers: 6
+  overwrite: false
+
+# ---- labelling: pre-annotations, a model's crowns as COCO polygons for CVAT (trail preannotate) ----------------------
+preannotate:
+  model: pretrained           # model folder under models/ (or a path): detectree2's pretrained Mask R-CNN by default
+  input: null                 # rgb (RGB composite) | ms5 (5-band composite); null = the model's own input
+  frames: null                # null = every image of the input set; a list of frame names / globs ("0012SET_*"); or a text file with one name per line
+  size: 640                   # short side (px) the frames are resized to (640 ~ 4.7 cm/px, where the pretrained model does best)
+  score_min: 0.3              # keep crowns with at least this score
+  detections: 300             # at most this many crowns per frame
+  min_area_px: 150            # drop polygons smaller than this (px)
+  simplify_px: 1.0            # Douglas-Peucker tolerance for the polygon outline (px)
+  clean: false                # true: overlap removal (as onboard) before writing polygons
+  out: null                   # output COCO file; null = results/preannotate/<model>_<input>.json
+
+# ---- labelling: pick frames, display images and pre-annotations for CVAT (trail label-package) -----------------------
+label_package:
+  split: data/labels/split.json        # frame split (train / val / test lists); null if parts only use globs
+  parts:                               # package part -> split.json keys and / or frame-name globs (e.g. "0013SET_*")
+    test: [test]
+    trainval: [train, val]
+  min_dist_m:                          # per part: frame centres at least this far apart (m); consecutive captures are ~6.5 m apart
+    test: 20.0
+    trainval: 12.0
+  preannotations: null                 # COCO file from `trail preannotate`; null = no pre-annotations
+  preannotated_parts: [trainval]       # parts that get pre-annotations (test frames are labelled from scratch)
+  min_score: 0.5                       # pre-annotated crowns with at least this score
+  display: raw                         # raw: contrast-stretched display images rebuilt from the raw captures (Lanczos); composite: copy the RGB composite
+  input: rgb                           # image set whose frames are available for the parts (rgb | ms5)
+  out: null                            # package folder; null = results/label_package
+
+# ---- training: fine-tune Mask R-CNN on the labelled composites (trail train) -----------------------------------------
+train:
+  name: trail_rgb_retrained   # run name: work folder results/training/<name>, model name in model.json
+  input: rgb                  # rgb: RGB composite (the final model) | ms5: 5-band composite (comparison study; 680 / 900 nm first-layer weights start at zero)
+  start: models/pretrained/250312_flexi.pth   # starting weights (.pth or a model folder): detectree2's pretrained model
+  labels: data/labels/trainval.json           # COCO crown labels of the training and validation frames
+  split: data/labels/split.json               # which frames are train / val
+  min_label_score: 0.5        # labels with a score (pseudo-labels) below this are dropped; hand labels have none
+  max_iter: 8000              # at most this many iterations (LR x 0.1 at 70% and 90%)
+  eval_period: null           # validation mask AP50 every this many iterations; null = max_iter / 20 (400), at least 50
+  patience: 8                 # stop after this many evaluations without improvement
+  base_lr: 3.389e-4           # SGD learning rate (momentum 0.9, weight decay 1e-3, 120 warm-up iterations)
+  ims_per_batch: 2            # images per batch
+  workers: 4                  # data-loader processes
+  seed: -1                    # random seed; -1 = unseeded (as the original runs)
+  out: null                   # work folder (log, metrics, COCO files, checkpoints); null = results/training/<name>
+  model_out: null             # model folder (model.pth, config.yaml, model.json); null = <out>/model
+  keep_checkpoints: false     # keep the per-evaluation checkpoints (~500 MB each) in the work folder
+  choose_threshold: true      # after training, pick the operating threshold on the validation frames (best F1 after overlap removal) -> model.json
+  composite_from: trail_rgb   # copy the composite constants (rgb / ms5 / match_linear) from this model's model.json
+
+# ---- evaluation on the test labels: threshold from validation, bootstrap CIs (trail evaluate) ------------------------
+evaluate:
+  models: null                # model folders under models/ (or paths), e.g. [trail_rgb, trail_ms5, pretrained]; null = the page's `model`
+  val_labels: data/labels/trainval.json   # labels holding the validation frames
+  split: data/labels/split.json           # its `val` list picks the validation frames; null = every frame of val_labels
+  test_labels: [data/labels/test.json]    # test label set(s); several are scored from the same predictions, the first draws the overlays
+  threshold: null             # operating threshold: null = best validation F1 after overlap removal; "model" = model.json's; or a number
+  sweep: [0.30, 0.95, 0.05]   # thresholds tried on validation: start, stop, step
+  score_min: 0.5              # score cut-off for the raw-detection precision / recall / F1
+  bootstrap: 2000             # bootstrap resamples of the frames for the 95% intervals
+  paired_with: null           # another evaluated model (name or evaluation folder): paired bootstrap of AP50 and mask AP against it
+  paired_bootstrap: 4000      # resamples for the paired bootstrap
+  overlays: true              # draw the test frames with matched (green), false (red) and missed (yellow) crowns
+  pipeline_scale: null        # null = the image sets (full size); 0.6941: frames rebuilt from the raw captures through
+                              # the onboard preprocessing at 871 x 640 (the pipeline's own input), scored at the labels' size
+  out: null                   # parent folder of the per-model folders; null = results/detection/evaluation
+
+# ---- a model's crowns on every capture of a flight: reference crowns (trail predict) ---------------------------------
+predict:
+  flight: null                # flight to run; null = the page's `flight`
+  model: null                 # model folder under models/ (or a path); null = the page's `model`
+  threshold: null             # crowns >= this go into the reference file; null = model.json's threshold
+  proposals: null             # region proposals per frame; null = the model config's (1000, as the evaluation)
+  out: null                   # output folder; null = results/predict/<model>/<flight>
+  reference: false            # true: write data/flights/<flight>/reference/crowns.json (replaces the file, never writes through a link)
+
+# ---- onboard mapping: replay a flight (trail replay), remap, runtime, video, mosaic ----------------------------------
+replay:
+  out: null                  # null = results/mapping/<flight>
+  mapper_threads: 2          # BLAS / OpenCV threads of the mapper process (more would compete with the front-end)
+  evaluate: true             # write evaluation.md at the end (label-free map checks, crowns vs the offline detector)
+  runtime: true              # write runtime/runtime.md at the end (per process, backlogs; + runtime.png with matplotlib)
+  save_matches: true         # every pair's matches -> <run>/matches.pkl (~110 MB for 0011; remap and video need them)
+  tile: {n: 1, gap_m: 60.0, gap_s: 65.0}   # TEST ONLY: the flight repeated n times side by side (a larger field)
+remap:                       # the mapper alone on a replay's saved messages and matches, with this page's mapping
+                             # settings on top of the run's own (a remap page lists only the settings to change)
+  run: null                  # the replay folder; null = the replay folder of `flight`
+  out: null                  # null = <run>_remap
+evaluate_map:                # rewrite a run's evaluation.md (trail evaluate-map)
+  run: null                  # the run folder; null = the replay folder of `flight`
+runtime:                     # a run's runtime per process and backlogs (trail runtime)
+  run: null                  # the run folder; null = the replay folder of `flight`
+video:                       # live-mapping video (trail video): the mapper re-run with the per-capture record
+  run: null                  # the run to render; null = the replay folder of `flight`
+  out: null                  # null = <run>/video
+  rate: 1.0                  # captures per second of video
+  fps: 10
+  hold: 3.0                  # seconds the final map is held
+  vmax: 12                   # colour scale: 1 .. vmax+ detections
+  max_width: 2560
+mosaic:                      # the run's mosaic from its final poses, after the flight (trail mosaic; evaluation only)
+  run: null                  # the run folder; null = the replay folder of `flight`
+  gsd_m: 0.05                # cell size (m)
+  margin_m: 2.0
+
+mapping:                     # front-end, mapper and the scalability switches (all keys; defaults in
+                             # trail/mapping/settings.py). Settings in pixels are full-size values (1255 x 922),
+                             # scaled to the pipeline's size (scale) by trail/mapping/scaled.py
+  # ---- replay
+  speed: 1.0                 # 1 = real time (capture time intervals), 0 = as fast as possible
+  max_backlog: 0             # > 0: drop the oldest waiting capture when more are waiting
+  max_captures: 0            # > 0: only the first N captures (smoke test)
+  # ---- crown delineation and health
+  threshold: null            # null = the model's validation-chosen threshold (trail_rgb: 0.75)
+  proposals: 300
+  dls: running               # running | flight (stored flight median)
+  heading: dls               # dls (sunlight-sensor yaw) | gps_track (bearing of the GPS track)
+  dls_window: 15
+  dls_max_tilt: 5.0
+  veg_ndvi: 0.3
+  min_pri_px: 50
+  min_sun_frac: 0.3
+  # ---- features
+  xfeat_topk: 8000
+  xfeat_channels: rgb
+  xfeat_min_cossim: 0.82
+  # ---- transect gate (planned back-and-forth missions)
+  # crowns are detected and mapped only on captures flown along the transects; transit, turns and the return home are
+  # localisation only (features, pair matching, a pose in the map; no detection)
+  transect_gate: true
+  transect_yaw: null         # transect bearing in degrees, either direction (from the mission plan); null = the axial
+                             # mode of the DLS yaws of the whole replayed flight (read before the replay starts: a
+                             # stand-in for the mission plan, not available live). Also the pass directions of the lines
+  transect_tol_deg: 25.0     # DLS (magnetometer) yaw within this of the transect bearing or its reverse
+  motion_tol_deg: 30.0       # GPS track over the last motion_captures captures within this of the transect axis ...
+  min_step_m: 1.0            # ... and at least this long per capture (hover, climb / descent excluded)
+  motion_captures: 4
+  # ---- lines (frontend.py)
+  # line_mode 'reversal' = one line per pass: a new line when the heading has turned by more than line_reverse_deg
+  # from the current pass direction (transect bearing T or T + 180), or after a pause longer than line_gap_s.
+  # line_heading 'dls' = sunlight-sensor yaw (missions that turn the nose at each end); 'track' = direction of travel
+  # over the last motion_captures captures (flight 0011, flown with one camera heading). line_mode 'turn': a yaw
+  # change > line_yaw_deg between consecutive captures, a gap > line_gap_s or a transect-gate switch
+  line_mode: reversal
+  line_heading: dls
+  line_reverse_deg: 135.0
+  line_yaw_deg: 30.0
+  line_gap_s: 60.0
+  # ---- pair partners
+  consecutive_partners: 2
+  cross_partners: 4
+  min_overlap: 0.3
+  cross: true
+  cross_select: nearest      # nearest: the cross_partners nearest candidates; per_line: the nearest of each line first
+  cross_same_line_dt: 30.0   # captures of the same line are loop-closure candidates when taken > this many s earlier
+  # ---- scalability switches (each off = the first live 3D version, run on the Jetson on 2026-11-30)
+  scale: 0.6941              # whole pipeline at this image scale: 0.6941 = 871 x 640, the detector's working size;
+                             # 1.0 = full size (1255 x 922). Pixel settings stay full-size values here (scaled.py)
+  cpu_worker: true           # front-end CPU stages on two worker threads (prep: parse, radiance, alignment, composite;
+                             # post: overlap removal, NDVI / PRI, saving); the main thread runs the GPU stages and the
+                             # pair matching. false = all on one thread
+  keyframes: true            # XFeat features kept only for keyframes; cross-line (loop-closure) pairs only between
+                             # keyframes. false = every capture keeps its features and queues cross-line pairs
+  kf_overlap: 0.6            # a capture is a keyframe when its footprint overlaps the last keyframe's by less than this,
+                             # or when a new line starts (0011: every 2nd capture)
+  kf_ram_max: 100            # keyframes whose features stay in RAM (~3.3 MB each); older ones go to <run>/kf_features/
+                             # and are read back when a later pass needs them. 0 = no limit
+  closure_region: lines      # loop-closure adjustments over the captures of the lines being closed and the current
+                             # window (the rest held). "all" = every capture (time ~A^2.6, memory ~A^2)
+  final_adjust: sweep        # final map: adjustment swept over blocks of 3 consecutive lines. "all" = one adjustment
+  final_batch_lines: 6       # closure_region 'lines': the final check decides the pending pairs in batches of at most
+                             # this many lines
+  grid_search: true          # duplicate / overlap searches on a spatial grid (same result as all pairs, without n^2)
+  malloc_trim_every: 10      # glibc malloc_trim every this many captures, in both processes (heap fragmentation, not a
+                             # leak: ~75 MB per 100 captures without it). 0 = off
+  # ---- camera mount on the airframe (deg; yaw = camera.json's yaw_offset_deg)
+  # fitted on the other flight (a flight's map is not scored with its own calibration): 0010's fit for every flight,
+  # 0011's fit for 0010 (flight_settings in config.yaml)
+  mount_pitch_deg: 10.15
+  mount_roll_deg: -2.09
+  # ---- 3D pair checks (features3d.verify_pair): essential-matrix RANSAC around the current poses
+  gate_cons_px: 150          # matches within this of the pose prediction (consecutive / cross-line pairs)
+  gate_cross_px: 200
+  gate_top: 600              # of those, the most similar
+  ransac_px: 1.5
+  ransac_iters: 500
+  ransac_method: USAC_FAST
+  min_inliers: 50
+  max_rot_err_deg: 15.0
+  max_dir_err_deg: 60.0
+  max_keep: 150              # inliers kept per pair (spread over the frame) as feature-track observations
+  # re-verification of a failed pair around an unwindowed 2D similarity (braking frames at pass ends, etc.)
+  reverify_top: 1500
+  reverify_rot_deg: 25.0
+  reverify_ransac_px: 4.0
+  sim_min_inliers: 20
+  sim_max_scale_err: 0.15
+  # ---- bundle adjustment (ba.py)
+  window: 12                 # sliding window per capture
+  window_iters: 3
+  full_iters: 4              # loop closures, final map
+  full_max_pts_per_cap: 40   # full adjustments: the 40 longest tracks per capture, other points refined only
+  surface_every: 5           # canopy surface rebuilt every this many captures (and after each full adjustment)
+  obs_sigma: 1.5             # observation sigma, outlier limit (px), points within max_dh of the canopy
+  max_px: 4.0
+  max_dh: 20.0
+  sigma_gps: 1.5             # priors
+  sigma_alt: 3.0
+  sigma_step: 0.7
+  sigma_step_alt: 0.5
+  sigma_att_deg: 1.5
+  huber: 2.0
+  # ---- crown links
+  link_iou: 0.3
+  link_radius_px: 250.0      # outlines shifted by the median residual of the pair's inliers this near
+  link_min_near: 6
+  fallback_px: 60            # previous capture, pair not verified: GPS-window search
+  fallback_step: 6
+  fallback_min: 4
+  # ---- loop closures, duplicates
+  # a line pair's pending verified pairs go into a trial adjustment once it has >= cross_min_agree of them (any number
+  # at the end); a pair is accepted when its observations then reproject within closure_max_px (median, >=
+  # closure_min_obs observations), a line pair when >= closure_min_pairs pairs are accepted
+  cross_min_agree: 3
+  closure_max_px: 2.5
+  closure_min_obs: 20
+  closure_min_pairs: 2
+  cross_merge_m: 2.0
+  merge_m: 1.5
+  cross_every_s: 0.0         # > 0: also a periodic loop-closure check every this many s of capture time (line ends only
+                             # gave the same map with 71% less closure time, docs/jetson_live3d.md)
+  dedup_iou: 0.3             # trees whose outlines overlap this much (IoU) are one tree (0 = off)
+  absorb: false              # online fragment absorption (tested: more wrong merges)
+  absorb_ios: 0.6
+  absorb_lines: same
+  absorb_max_m: 8.0
+  # ---- tree confidence (unconfident trees stay in the map, flagged and drawn light)
+  conf_min_sightings: 3
+  conf_min_ratio: 0.3
+  conf_max_spread_frac: 0.75
+  conf_margin_m: 2.0
+  closure_drop_edge_only: true
+  edge_drop_keep_recent: 2
+  # ---- outputs
+  vote_cell_m: 0.1
+  map_px_per_m: 8.0
+  save_frames: true
+  save_masks: true
+  history: false             # record the map after every capture (history.pkl, for the video). Its cost grows with the
+                             # map, so it is off live; `trail video` re-runs the mapper with it on
+
+flight_settings:             # per-flight overrides of `mapping` (win over the section above)
+  0011SET: {line_heading: track}   # flown with one camera heading: passes from the direction of travel
+  0010SET: {mount_pitch_deg: 9.62, mount_roll_deg: -2.73}   # the mount fitted on 0011 (not on 0010 itself)
+
+# ---- ground truth: the Pix4D orthomosaic of 0010 / 0011 (shared by mosaic-crowns, register-mosaic, compare-mosaic) --
+groundtruth:
+  mosaic: null               # orthomosaic folder (bands/, crowns.geojson, registration_<flight>.csv); null = paths.mosaic
+  band_files: bands/IMG_0000_{i}.tif   # band file pattern, {i} = 1..5 (band 1 = data, last band = alpha)
+  band_order: [570, 528, 645, 680, 900]  # wavelength (nm) of files 1..5 (Pix4D sorts its band names alphabetically)
+  coverage_band: 900         # band whose alpha is the mosaic's coverage (900 reproduces the reference crowns); null =
+                             # pixels covered by every band (~0.3% fewer at the borders)
+  bare_ndvi: 0.1             # white balance: each band / its median over mosaic pixels with NDVI below this (bare ground)
+  white: null                # white point of the rendering; null = the model's RGB composite white (model.json "rgb", 1.4922)
+  match_brightness: model    # per-band gain so the rendered mosaic is as bright as: model (the training composites,
+                             # model.json "match_linear") | a flight name (that flight's RGB composites) | null (off)
+  match_step: 5              # match_brightness = flight: every n-th capture of that flight
+  crowns: null               # mosaic crowns GeoJSON (UTM polygons) used by compare-mosaic; null = <mosaic>/crowns.geojson.
+                             # results/groundtruth/mosaic/crowns.geojson = the crowns of mosaic-crowns
+  registration: null         # frame-to-mosaic registration CSV used by compare-mosaic, {flight} = flight name; null =
+                             # <mosaic>/registration_{flight}.csv. results/groundtruth/registration_{flight}/registration.csv
+                             # = the output of register-mosaic (flight mode)
+  out: null                  # output root of the three commands; null = <paths.results>/groundtruth
+
+# ---- ground truth: crowns on the Pix4D mosaic (trail mosaic-crowns; rendering settings in `groundtruth`) -------------
+mosaic_crowns:
+  model: null                # model folder under paths.models; null = the page's `model`
+  threshold: null            # score cut-off; null = the model's own (model.json, trail_rgb: 0.75)
+  proposals: 1000            # region proposals per tile (3000 gives the same crowns)
+  detections: 100            # detections kept per tile (at most 27 occur)
+  tile: [1255, 922]          # tile width, height (mosaic px; a frame's size: the mosaic's 3.3 cm/px is close to the frames')
+  overlap: 300               # tile overlap (px); a tile keeps the crowns whose centroid lies in its core (overlap / 2 inside)
+  min_valid: 0.05            # tiles with less mosaic coverage are skipped
+  edge_px: 3                 # crowns within this of the no-data area or the border are flagged edge
+  preview_scale: 3           # rgb.png / crowns.png are 1 / this of the mosaic's size
+  out: null                  # null = <groundtruth out>/mosaic (crowns.geojson, rgb.png, crowns.png, summary.json)
+
+# ---- ground truth: captures registered to the Pix4D mosaic -> reference poses (trail register-mosaic) ----------------
+register_mosaic:
+  run: null                  # mapper run folder: its captures, and its fitted poses compared too; null = every capture of
+                             # `flight`, GPS poses only (the registered poses are the same either way)
+  margin_px: 300             # the view rendered from the mosaic at the GPS pose extends this far beyond the frame
+  min_view_coverage: 0.5     # captures whose view holds less mosaic are skipped (outside the mosaic)
+  min_inliers: 30            # registration accepted with >= this many RANSAC inliers,
+  max_scale_err: 0.2         # ... scale within this of 1 (frame vs view)
+  max_rot_deg: 15.0          # ... and rotation within this
+  ransac_px: 4.0             # RANSAC similarity reprojection threshold (px)
+  xfeat_topk: 8000           # XFeat keypoints per channel
+  xfeat_channels: rgb        # rgb (three channels pooled) | grey
+  xfeat_min_cossim: 0.82     # mutual nearest neighbours with at least this cosine similarity
+  out: null                  # null = <groundtruth out>/registration_<flight> (flight mode) or <groundtruth out>/<run>/registration
+
+# ---- ground truth: one run vs the Pix4D mosaic (trail compare-mosaic; registration / crowns from `groundtruth`) ------
+compare_mosaic:
+  run: null                  # mapper run folder (flight 0010SET or 0011SET); null = the replay folder of `flight`
+  out: null                  # null = <groundtruth out>/<run name> (report.md, report.json, map_on_mosaic.png)
+  pass_min_captures: 3       # pass offset: lines with at least this many registered captures
+  cross_pass_s: 30.0         # same-ID sightings further apart than this (s) are a cross-pass pair
+  nadir_m: 10.0              # near-nadir variant: sightings whose centre is within this of the capture's nadir point
+  min_overlap: 0.5           # a sighting lies on a mosaic crown when the intersection is >= this of the smaller outline
+  clear: 0.0                 # > 0: the best mosaic-crown overlap must also be >= this x the second best
+  proxy_overlap: 0.3         # label-free proxy: same-ID outlines (fitted poses) overlapping less than this are "wrong"
+  match_iou: 0.3             # figure: our tree and a mosaic crown match one-to-one at IoU >= this
+  chance_shift_m: [6.0, 12.0]  # chance level: our outlines moved by a random distance in this range (8 directions)
+  zoom_m: 32.0               # side of the figure's zoom window (m)
+  figure: true               # draw map_on_mosaic.png
+
+# ---- results/: assembled from the runs above (trail results-detection, trail results-mapping) ------------------------
+results:
+  detection_runs: [pretrained, trail_rgb, trail_ms5, trail_rgb_871x640]   # evaluation folders compared
+  labels: data/labels/test.json   # the test labels the comparison frame is drawn with
+  evaluation: null           # evaluation folders' parent; null = results/detection/evaluation
+  mapping_flights: [0011SET, 0010SET]   # replays compared with the Pix4D mosaic (results/mapping/<flight>)
+  out: null                  # null = paths.results
+
+# ---- Jetson test: code-only tarball (trail bundle); steps in scripts/JETSON_TEST.md --------------------------------
+bundle:
+  flights: [0011SET]         # flights in the data manifest (scripts/EXPECTED_DATA.json) the Jetson's preflight checks
+  model: null                # null = the page's `model`
+  raw: false                 # include the flights' raw captures (bands 1, 2, 3, 5), calibration and reference
+  data: false                # include the flights' calibration and reference only
+  with_model: false          # include the model folder
+  tag: null                  # tarball name trail_<tag>.tar.gz; null = <date>_code (or the flights with raw)
+  out: null                  # null = dist/

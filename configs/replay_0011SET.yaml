@@ -1,0 +1,10 @@
+# Flight 0011SET in real time (the reference flight: Pix4D mosaic), then its video, mosaic and runtime:
+#   python -m trail replay  -c configs/replay_0011SET.yaml    # -> results/mapping/0011SET (~9 min)
+#   python -m trail video   -c configs/replay_0011SET.yaml    # -> results/mapping/0011SET/video/live_mapping.mp4
+#   python -m trail mosaic  -c configs/replay_0011SET.yaml    # -> results/mapping/0011SET/mosaic
+#   python -m trail runtime -c configs/replay_0011SET.yaml    # -> results/mapping/0011SET/runtime/runtime.md
+# Also the Jetson test's default page (scripts/run_jetson.sh). 0011SET was flown with one camera heading, so its
+# passes come from the direction of travel.
+flight: 0011SET
+flight_settings:
+  0011SET: {line_heading: track}

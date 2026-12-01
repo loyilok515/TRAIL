@@ -1,0 +1,10 @@
+# A new flight from the same camera (raw MicaSense captures straight from the SD card):
+#   python -m trail calibrate -c configs/new_flight.yaml   # gate, alignment, composite, heading / scale
+#   python -m trail replay    -c configs/new_flight.yaml
+#   python -m trail video     -c configs/new_flight.yaml
+# calibrate hard-links the captures kept by the altitude gate into data/flights/<flight>/raw.
+# Another MicaSense camera: set calibrate.band_roles and calibrate.composite: match (see config.yaml).
+# A lawnmower mission: give its transect bearing (degrees) in mapping.transect_yaw.
+flight: MyFlight
+calibrate:
+  raw: /path/to/sd_card      # folder with IMG_xxxx_<band>.tif in any layout

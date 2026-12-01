@@ -1,0 +1,69 @@
+{
+ "name": "trail_ms5",
+ "input": "ms5",
+ "bands_nm": [
+  528,
+  570,
+  645,
+  680,
+  900
+ ],
+ "threshold": 0.75,
+ "note": "comparison study only: the same recipe on the 5-band composite (run R3 on E5, seed 1); not better than trail_rgb over three seeds",
+ "run": "R3_finetune_E5",
+ "rgb": {
+  "bands_bgr_nm": [
+   528,
+   570,
+   645
+  ],
+  "gain": [
+   20.58209800720215,
+   2.1150074005126953,
+   3.2956650257110596
+  ],
+  "white": 1.492182970046997,
+  "transfer": "sRGB",
+  "precision": "full (float32) values of the scripts that made the training images; earlier copies were rounded to 4 decimals"
+ },
+ "ms5": {
+  "bands_nm": [
+   528,
+   570,
+   645,
+   680,
+   900
+  ],
+  "gain": [
+   20.58209800720215,
+   2.1150074005126953,
+   3.2956650257110596,
+   4.572535991668701,
+   5.955343723297119
+  ],
+  "white": [
+   1.492182970046997,
+   1.492182970046997,
+   1.492182970046997,
+   1.522632360458374,
+   1.5171844959259033
+  ],
+  "transfer": "sRGB",
+  "precision": "full (float32) values of the scripts that made the training images; earlier copies were rounded to 4 decimals"
+ },
+ "match_linear": {
+  "rgb": [
+   0.17068,
+   0.1616,
+   0.119
+  ],
+  "ms5": {
+   "528": 0.17068,
+   "570": 0.1616,
+   "645": 0.119,
+   "680": 0.10383,
+   "900": 0.50335
+  },
+  "source": "mean linear (inverse sRGB) value of every 5th composite of flight 0011SET (49 images)"
+ }
+}

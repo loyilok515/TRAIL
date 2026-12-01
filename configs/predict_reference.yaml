@@ -1,0 +1,4 @@
+# Reference crowns of a flight (the offline detector, compared with the replay's crowns in evaluation.md):
+#   python -m trail predict -c configs/predict_reference.yaml
+flight: 0012SET
+predict: {reference: true}   # writes data/flights/<flight>/reference/crowns.json

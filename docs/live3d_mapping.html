@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live 3D Mapper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column (~66ch) with full-width figures; process lanes keep one colour each (front-end GPU = blue, mapper CPU = green, loop closure = violet). */
+:root {
+  --bg: #f3f6f4;
+  --surface: #ffffff;
+  --ink: #17211c;
+  --muted: #56645d;
+  --line: #c9d3cd;
+  --gpu: #2856a6;
+  --gpu-soft: #e2eaf7;
+  --cpu: #23704f;
+  --cpu-soft: #def0e6;
+  --loop: #7546b8;
+  --loop-soft: #eee6fa;
+  --warn: #9a5f0e;
+  --warn-soft: #fbefd9;
+  --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --cond: "IBM Plex Sans Condensed", "Arial Narrow", "IBM Plex Sans", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111714; --surface: #18201c; --ink: #e2eae5; --muted: #98a79f; --line: #33413a;
+    --gpu: #86a9ec; --gpu-soft: #1b2843; --cpu: #6cc79a; --cpu-soft: #16322a;
+    --loop: #b99bf0; --loop-soft: #2a2140; --warn: #e3ac55; --warn-soft: #3a2c14;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111714; --surface: #18201c; --ink: #e2eae5; --muted: #98a79f; --line: #33413a;
+  --gpu: #86a9ec; --gpu-soft: #1b2843; --cpu: #6cc79a; --cpu-soft: #16322a;
+  --loop: #b99bf0; --loop-soft: #2a2140; --warn: #e3ac55; --warn-soft: #3a2c14;
+  color-scheme: dark;
+}
+body {
+  margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.6;
+}
+.wrap {
+  max-width: 1120px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 72px;
+  display: grid; gap: 56px;
+}
+.prose { max-width: 68ch; }
+h1, h2, h3 { font-family: var(--cond); font-weight: 600; line-height: 1.15; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2rem, 4.5vw, 2.9rem); letter-spacing: -0.01em; }
+h2 { font-size: 1.55rem; }
+h3 { font-size: 1.05rem; }
+p { margin: 0; }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+code { background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+.eyebrow { font-family: var(--mono); font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+section { display: grid; gap: 18px; }
+header { display: grid; gap: 16px; }
+.lede { font-size: 1.08rem; max-width: 70ch; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--surface);
+  border-radius: 999px; padding: 4px 12px; font-size: 0.86rem; }
+.chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.dot-ok { background: var(--cpu); } .dot-warn { background: var(--warn); } .dot-info { background: var(--gpu); }
+
+figure { margin: 0; display: grid; gap: 10px; }
+.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.scroll svg { display: block; width: 100%; height: auto; min-width: 860px; color: var(--ink); font-family: var(--sans); }
+figcaption { color: var(--muted); font-size: 0.9rem; max-width: 80ch; }
+
+/* svg classes (page CSS, so both themes apply) */
+svg text { fill: var(--ink); font-size: 12.5px; }
+svg .t-h { font-family: var(--cond); font-weight: 600; font-size: 15px; }
+svg .t-sub { font-weight: 600; font-size: 13px; }
+svg .t-s { font-size: 11.5px; fill: var(--muted); }
+svg .t-m { font-family: var(--mono); font-size: 11.5px; }
+svg .c-gpu { fill: var(--gpu); } svg .c-cpu { fill: var(--cpu); } svg .c-loop { fill: var(--loop); } svg .c-muted { fill: var(--muted); }
+svg .b-neutral { fill: var(--bg); stroke: var(--line); stroke-width: 1.2; }
+svg .b-frame-gpu { fill: var(--surface); stroke: var(--gpu); stroke-width: 1.6; }
+svg .b-frame-cpu { fill: var(--surface); stroke: var(--cpu); stroke-width: 1.6; }
+svg .b-gpu { fill: var(--gpu-soft); stroke: var(--gpu); stroke-width: 1; }
+svg .b-cpu { fill: var(--cpu-soft); stroke: var(--cpu); stroke-width: 1; }
+svg .b-loop { fill: var(--loop-soft); stroke: var(--loop); stroke-width: 1.3; }
+svg .b-out { fill: var(--bg); stroke: var(--muted); stroke-width: 1; }
+svg .dash { stroke-dasharray: 5 4; }
+svg .ln { stroke: var(--ink); stroke-width: 1.4; fill: none; }
+svg .ln-gpu { stroke: var(--gpu); stroke-width: 1.6; fill: none; }
+svg .ln-muted { stroke: var(--muted); stroke-width: 1.2; fill: none; }
+svg .ln-obs { stroke: var(--muted); stroke-width: 1; opacity: 0.7; fill: none; }
+svg .ln-loop { stroke: var(--loop); stroke-width: 1.6; fill: none; }
+svg .ah { fill: var(--ink); } svg .ah-gpu { fill: var(--gpu); } svg .ah-muted { fill: var(--muted); }
+svg .slot { fill: var(--gpu); opacity: 0.55; }
+svg .win { fill: var(--cpu-soft); stroke: var(--cpu); stroke-width: 1.2; stroke-dasharray: 6 4; }
+svg .node-held { fill: var(--surface); stroke: var(--muted); stroke-width: 1.3; stroke-dasharray: 3 3; }
+svg .node-act { fill: var(--cpu-soft); stroke: var(--cpu); stroke-width: 1.6; }
+svg .node-new { fill: var(--cpu); stroke: var(--cpu); stroke-width: 2; }
+svg .fac { fill: var(--ink); }
+svg .fac-held { fill: var(--muted); }
+svg .pt-held { fill: var(--surface); stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 2 2; }
+svg .pt-act { fill: var(--cpu-soft); stroke: var(--cpu); stroke-width: 1.4; }
+svg .pt-loop { fill: var(--loop-soft); stroke: var(--loop); stroke-width: 1.6; }
+
+/* steps */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; counter-reset: s; }
+.steps li { counter-increment: s; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 16px 14px;
+  display: grid; gap: 8px; align-content: start; min-width: 0; }
+.steps li::before { content: counter(s); font-family: var(--mono); font-size: 0.8rem; color: var(--cpu);
+  border: 1px solid var(--cpu); border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; }
+.steps p { font-size: 0.92rem; }
+.steps .ref { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
+.branch { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 8px 10px; border-radius: 0 6px 6px 0; font-size: 0.86rem; }
+@media (max-width: 900px) { .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .steps { grid-template-columns: 1fr; } }
+
+/* tables */
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+th { font-family: var(--cond); font-weight: 600; font-size: 0.92rem; background: var(--bg); white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td .mono { white-space: nowrap; }
+td.path { font-family: var(--mono); font-size: 0.8rem; white-space: nowrap; }
+.grp td { background: var(--bg); font-family: var(--cond); font-weight: 600; color: var(--muted); font-size: 0.85rem; letter-spacing: 0.03em; }
+.hot { color: var(--warn); font-weight: 600; }
+
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+.three { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; }
+.note { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 16px 18px; display: grid; gap: 10px; }
+.note ul { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; }
+a { color: var(--gpu); }
+:focus-visible { outline: 2px solid var(--gpu); outline-offset: 2px; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+<header>
+  <span class="eyebrow">TRAIL · backup/2026-11-30/mapping_tests/live3d · t8 variant v3u_fix</span>
+  <h1>Live 3D Mapper</h1>
+  <p class="lede">TRAIL's real-time replay with the 2D mapper swapped for the 3D one. A GPU front-end thread matches XFeat features. A CPU mapper process keeps a 6-DoF pose for every capture and a 3D point for every tree, solved by bundle adjustment over feature tracks with GPS and attitude priors. The TRAIL package itself is unchanged: it still runs the 2D mapper.</p>
+  <div class="chips">
+    <span class="chip"><i class="dot-ok"></i>Desktop, real time: no backlog on 0011</span>
+    <span class="chip"><i class="dot-warn"></i>Orin 15 W run back 2026-11-30: the front-end keeps up below ~5.5 m/s ground speed</span>
+    <span class="chip"><i class="dot-info"></i>Switching TRAIL to 3D waits on your review of that run</span>
+  </div>
+</header>
+
+<section>
+  <span class="eyebrow">1 · Processes and messages</span>
+  <h2>Three threads and one process, joined by queues</h2>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 1100 492" role="img" aria-label="The camera thread feeds captures to the GPU front-end thread, which queues consecutive and cross-line pairs, matches them when no capture is waiting, and sends capture, pair and line_done messages over a multiprocessing queue to the CPU mapper process. The mapper writes poses and trees; the mosaic is drawn offline from the saved frames and poses.">
+      <defs>
+        <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="a1g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ah-gpu" d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="a1m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ah-muted" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+
+      <!-- camera thread -->
+      <rect class="b-neutral" x="16" y="96" width="178" height="116" rx="6"/>
+      <text class="t-h" x="30" y="122">Camera thread</text>
+      <text x="30" y="146">releases each capture's</text>
+      <text x="30" y="163">raw TIFFs at its</text>
+      <text x="30" y="180">recorded time</text>
+      <text class="t-m c-muted" x="30" y="202">trail Replay</text>
+      <line class="ln" x1="194" y1="150" x2="254" y2="150" marker-end="url(#a1)"/>
+      <text class="t-m" x="224" y="141" text-anchor="middle">in_q</text>
+
+      <!-- sampler -->
+      <rect class="b-neutral dash" x="16" y="262" width="178" height="86" rx="6"/>
+      <text class="t-sub" x="30" y="286">Sampler thread</text>
+      <text class="t-s" x="30" y="306">every 0.25 s: queue</text>
+      <text class="t-s" x="30" y="322">lengths, memory</text>
+      <text class="t-m c-muted" x="30" y="340">runtime/samples.json</text>
+
+      <!-- front-end -->
+      <rect class="b-frame-gpu" x="256" y="40" width="372" height="352" rx="8"/>
+      <text class="t-h c-gpu" x="272" y="66">Front-end thread · GPU</text>
+      <text class="t-m c-muted" x="612" y="66" text-anchor="end">frontend3d.py</text>
+
+      <rect class="b-gpu" x="272" y="84" width="340" height="104" rx="5"/>
+      <text class="t-sub" x="286" y="104">Per capture, as it arrives</text>
+      <text x="286" y="124">composite: reflectance, align, RGB</text>
+      <text x="286" y="142">XFeat features (kept for later pairs)</text>
+      <text x="286" y="160">on a pass: crown detection, NDVI / PRI</text>
+      <text x="286" y="178">queue pairs: 1–2 consecutive, 4 cross-line</text>
+
+      <line class="ln-gpu" x1="354" y1="188" x2="354" y2="214" marker-end="url(#a1g)"/>
+      <line class="ln-gpu" x1="530" y1="188" x2="530" y2="214" marker-end="url(#a1g)"/>
+
+      <rect class="b-neutral" x="272" y="216" width="164" height="62" rx="5"/>
+      <text class="t-m" x="284" y="237">cons_q</text>
+      <rect class="slot" x="390" y="226" width="8" height="15" rx="1"/>
+      <rect class="slot" x="402" y="226" width="8" height="15" rx="1"/>
+      <rect class="slot" x="414" y="226" width="8" height="15" rx="1"/>
+      <text x="284" y="256">consecutive pairs</text>
+      <text class="t-s" x="284" y="272">matched first</text>
+
+      <rect class="b-neutral" x="448" y="216" width="164" height="62" rx="5"/>
+      <text class="t-m" x="460" y="237">deferred</text>
+      <rect class="slot" x="566" y="226" width="8" height="15" rx="1"/>
+      <rect class="slot" x="578" y="226" width="8" height="15" rx="1"/>
+      <rect class="slot" x="590" y="226" width="8" height="15" rx="1"/>
+      <text x="460" y="256">cross-line pairs</text>
+      <text class="t-s" x="460" y="272">matched after</text>
+
+      <line class="ln-gpu" x1="354" y1="278" x2="354" y2="304" marker-end="url(#a1g)"/>
+      <line class="ln-gpu" x1="530" y1="278" x2="530" y2="304" marker-end="url(#a1g)"/>
+      <text class="t-s" x="442" y="296" text-anchor="middle">when no capture waits</text>
+
+      <rect class="b-gpu" x="272" y="306" width="340" height="72" rx="5"/>
+      <text class="t-m" x="286" y="326">match_ids()</text>
+      <text x="286" y="346">XFeat mutual nearest neighbours on GPU</text>
+      <text x="286" y="365">→ matches + keypoint ids, no 2D RANSAC</text>
+
+      <!-- queue between processes -->
+      <text class="t-m" x="694" y="94" text-anchor="middle">mp.Queue</text>
+      <text class="t-s" x="694" y="110" text-anchor="middle">pickled, in order</text>
+
+      <line class="ln" x1="628" y1="150" x2="774" y2="150" marker-end="url(#a1)"/>
+      <text class="t-sub" x="694" y="142" text-anchor="middle">capture</text>
+      <text class="t-s" x="694" y="167" text-anchor="middle">+ consecutive matches</text>
+
+      <line class="ln" x1="628" y1="244" x2="774" y2="244" marker-end="url(#a1)"/>
+      <text class="t-sub" x="694" y="236" text-anchor="middle">pair</text>
+      <text class="t-s" x="694" y="261" text-anchor="middle">+ cross-line matches</text>
+
+      <line class="ln" x1="628" y1="334" x2="774" y2="334" marker-end="url(#a1)"/>
+      <text class="t-sub" x="694" y="326" text-anchor="middle">line_done</text>
+      <text class="t-s" x="694" y="351" text-anchor="middle">pass ended, all matched</text>
+
+      <!-- mapper -->
+      <rect class="b-frame-cpu" x="760" y="40" width="324" height="352" rx="8"/>
+      <text class="t-h c-cpu" x="776" y="66">Mapper process · CPU, 2 threads</text>
+      <text class="t-m c-muted" x="776" y="90">LiveMapper3D ▸ Mapper3DFix ▸ Mapper3D</text>
+
+      <rect class="b-cpu" x="776" y="110" width="292" height="78" rx="5"/>
+      <text class="t-m" x="790" y="130">add_capture()</text>
+      <text x="790" y="150">3D pair checks → feature tracks</text>
+      <text x="790" y="169">window BA → crown links → trees</text>
+
+      <rect class="b-cpu" x="776" y="212" width="292" height="62" rx="5"/>
+      <text class="t-m" x="790" y="232">add_pair()</text>
+      <text x="790" y="252">3D check; passed pairs wait pending</text>
+
+      <rect class="b-loop" x="776" y="296" width="292" height="80" rx="5"/>
+      <text class="t-m" x="790" y="316">decide_cross()</text>
+      <text x="790" y="336">loop closure by trial full BA</text>
+      <text class="t-s" x="790" y="354">at line_done, every 10 s, at the end</text>
+
+      <!-- outputs -->
+      <line class="ln-muted" x1="442" y1="392" x2="442" y2="424" marker-end="url(#a1m)"/>
+      <rect class="b-out" x="330" y="426" width="224" height="52" rx="5"/>
+      <text class="t-m" x="442" y="447" text-anchor="middle">frames/*.jpg</text>
+      <text class="t-s" x="442" y="466" text-anchor="middle">composites; no mosaic live</text>
+
+      <line class="ln-muted" x1="922" y1="392" x2="922" y2="424" marker-end="url(#a1m)"/>
+      <rect class="b-out" x="786" y="426" width="272" height="52" rx="5"/>
+      <text class="t-m" x="922" y="447" text-anchor="middle">poses.npz · trees.geojson</text>
+      <text class="t-s" x="922" y="466" text-anchor="middle">6-DoF poses, 3D points, trees</text>
+
+      <rect class="b-out dash" x="604" y="426" width="158" height="52" rx="5"/>
+      <text class="t-m" x="683" y="447" text-anchor="middle">evaluate3d.py</text>
+      <text class="t-s" x="683" y="466" text-anchor="middle">mosaic, after the flight</text>
+      <line class="ln-muted dash" x1="554" y1="452" x2="600" y2="452" marker-end="url(#a1m)"/>
+      <line class="ln-muted dash" x1="786" y1="452" x2="766" y2="452" marker-end="url(#a1m)"/>
+    </svg>
+    </div>
+    <figcaption>The front-end does a capture's own work first and matches pairs only when no capture is waiting, consecutive pairs before cross-line ones. A capture message leaves once its consecutive pairs are matched, so messages stay in capture order. The mapper checks every pair itself, so the front-end no longer runs the 2D similarity RANSAC that used ~82 of ~160 ms per pair on the Orin. Entry point: <code>run_live3d.py</code> <span class="mono">replay3d()</span>, which starts the mapper with <span class="mono">spawn</span>.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <span class="eyebrow">2 · The algorithm, per capture</span>
+  <h2>What <span class="mono" style="font-size:0.85em">add_capture()</span> does with each capture message</h2>
+  <ol class="steps">
+    <li>
+      <h3>Pose prior</h3>
+      <p>Camera centre from the GPS tag (E, N, altitude, no lag). Rotation from the drone's DLS attitude times the camera's fixed mount: pitch 10.15°, roll −2.09° (fitted on the other flight).</p>
+      <span class="ref">geom.py:80 Cam3.prior_R · mapper3d.py:414</span>
+    </li>
+    <li>
+      <h3>Gate the matches</h3>
+      <p>Each of capture a's keypoints is cast through its current pose onto the canopy surface and projected into b. Matches more than 150 px from that prediction are dropped (200 px for cross-line pairs). The 600 most similar remain.</p>
+      <span class="ref">features3d.py:36 verify_pair</span>
+    </li>
+    <li>
+      <h3>Essential matrix</h3>
+      <p>USAC_FAST 5-point RANSAC (1.5 px, 500 iterations), then <span class="mono">recoverPose</span>. Accepted at ≥ 50 inliers, with rotation within 15° and baseline direction within 60° of the prior. Inliers thinned to 150 on an 8 × 6 grid.</p>
+      <div class="branch">If the check fails, a 2D similarity RANSAC on the 1500 most similar matches re-centres the gate and the check runs again, with rotation up to 25°. If only the similarity holds, crowns are linked through the similarity. <span class="mono">fixes.py:64</span></div>
+      <span class="ref">features3d.py:36 · fixes.py:51</span>
+    </li>
+    <li>
+      <h3>Feature tracks</h3>
+      <p>Union-find over keypoint identities (capture, quarter turn, channel, index). An inlier on two new keypoints becomes a 3D point by two-view triangulation (≤ 4 px, ≥ 1° angle, within 20 m of the canopy). Otherwise it extends a track or merges two tracks.</p>
+      <span class="ref">mapper3d.py:249 add_points · features3d.py:88 Tracks</span>
+    </li>
+    <li>
+      <h3>Window bundle adjustment</h3>
+      <p>The last 12 captures and every point they see: 3 Levenberg–Marquardt iterations, then observations over 4 px are dropped. The canopy surface (median height on a 1 m grid) is rebuilt every 5 captures.</p>
+      <span class="ref">mapper3d.py:358 solve_window · ba.py:138 Problem.solve</span>
+    </li>
+    <li>
+      <h3>Crowns to trees</h3>
+      <p>Each crown outline is cast at its tree's height into the partner capture and shifted by the median residual of the pair's inliers within 250 px. IoU ≥ 0.3 links it to the partner's tree. A tree is one 3D point, triangulated from its interior sightings.</p>
+      <span class="ref">fixes.py:105 links · mapper3d.py:188 update_trees</span>
+    </li>
+  </ol>
+</section>
+
+<section>
+  <span class="eyebrow">3 · The pose solve</span>
+  <h2>Bundle adjustment: a sliding window, then the whole flight at loop closures</h2>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 1060 346" role="img" aria-label="Factor graph of the bundle adjustment. Each capture has GPS, altitude and attitude priors and GPS-step factors to its neighbour. Points from feature tracks connect two to four captures. The window bundle adjustment solves only the last 12 captures and the points they see; earlier captures are held. A cross-line track joins an early capture to a recent one once a loop closure is accepted.">
+      <!-- row labels -->
+      <text class="t-sub" x="120" y="114" text-anchor="end">priors</text>
+      <text class="t-s" x="120" y="129" text-anchor="end">GPS, alt, attitude</text>
+      <text class="t-sub" x="120" y="168" text-anchor="end">captures</text>
+      <text class="t-s" x="120" y="183" text-anchor="end">6-DoF pose</text>
+      <text class="t-sub" x="120" y="264" text-anchor="end">points</text>
+      <text class="t-s" x="120" y="279" text-anchor="end">feature tracks</text>
+
+      <!-- window -->
+      <rect class="win" x="412" y="84" width="580" height="212" rx="10"/>
+      <text class="t-sub c-cpu" x="702" y="72" text-anchor="middle">window BA: last 12 captures + every point they see</text>
+      <text class="t-sub c-muted" x="270" y="72" text-anchor="middle">earlier captures: held fixed</text>
+
+      <!-- chain line -->
+      <line class="ln-muted" x1="150" y1="170" x2="966" y2="170"/>
+
+      <!-- observation lines (drawn first) -->
+      <g class="ln-obs">
+        <line x1="150" y1="182" x2="198" y2="254"/><line x1="198" y1="182" x2="198" y2="254"/><line x1="246" y1="182" x2="198" y2="254"/>
+        <line x1="294" y1="182" x2="342" y2="254"/><line x1="342" y1="182" x2="342" y2="254"/><line x1="390" y1="182" x2="342" y2="254"/>
+        <line x1="342" y1="182" x2="414" y2="254"/><line x1="390" y1="182" x2="414" y2="254"/><line x1="438" y1="182" x2="414" y2="254"/><line x1="486" y1="182" x2="414" y2="254"/>
+        <line x1="486" y1="182" x2="534" y2="254"/><line x1="534" y1="182" x2="534" y2="254"/><line x1="582" y1="182" x2="534" y2="254"/>
+        <line x1="630" y1="182" x2="654" y2="254"/><line x1="678" y1="182" x2="654" y2="254"/><line x1="726" y1="182" x2="654" y2="254"/>
+        <line x1="726" y1="182" x2="774" y2="254"/><line x1="774" y1="182" x2="774" y2="254"/><line x1="822" y1="182" x2="774" y2="254"/>
+        <line x1="870" y1="182" x2="894" y2="254"/><line x1="918" y1="182" x2="894" y2="254"/><line x1="966" y1="182" x2="894" y2="254"/>
+        <line x1="918" y1="182" x2="942" y2="254"/><line x1="966" y1="182" x2="942" y2="254"/>
+      </g>
+      <!-- loop-closure track -->
+      <polyline class="ln-loop" points="198,182 558,312 918,182"/>
+      <rect class="pt-loop" x="550" y="304" width="16" height="16" rx="2" transform="rotate(45 558 312)"/>
+      <text class="t-sub c-loop" x="590" y="318">cross-line track, added when a loop closure is accepted</text>
+
+      <!-- prior factors -->
+      <g>
+        <line class="ln-muted" x1="150" y1="122" x2="150" y2="158"/><line class="ln-muted" x1="198" y1="122" x2="198" y2="158"/><line class="ln-muted" x1="246" y1="122" x2="246" y2="158"/>
+        <line class="ln-muted" x1="294" y1="122" x2="294" y2="158"/><line class="ln-muted" x1="342" y1="122" x2="342" y2="158"/><line class="ln-muted" x1="390" y1="122" x2="390" y2="158"/>
+        <line class="ln-muted" x1="438" y1="122" x2="438" y2="158"/><line class="ln-muted" x1="486" y1="122" x2="486" y2="158"/><line class="ln-muted" x1="534" y1="122" x2="534" y2="158"/>
+        <line class="ln-muted" x1="582" y1="122" x2="582" y2="158"/><line class="ln-muted" x1="630" y1="122" x2="630" y2="158"/><line class="ln-muted" x1="678" y1="122" x2="678" y2="158"/>
+        <line class="ln-muted" x1="726" y1="122" x2="726" y2="158"/><line class="ln-muted" x1="774" y1="122" x2="774" y2="158"/><line class="ln-muted" x1="822" y1="122" x2="822" y2="158"/>
+        <line class="ln-muted" x1="870" y1="122" x2="870" y2="158"/><line class="ln-muted" x1="918" y1="122" x2="918" y2="158"/><line class="ln-muted" x1="966" y1="122" x2="966" y2="158"/>
+      </g>
+      <g class="fac-held">
+        <rect x="145" y="112" width="10" height="10"/><rect x="193" y="112" width="10" height="10"/><rect x="241" y="112" width="10" height="10"/>
+        <rect x="289" y="112" width="10" height="10"/><rect x="337" y="112" width="10" height="10"/><rect x="385" y="112" width="10" height="10"/>
+      </g>
+      <g class="fac">
+        <rect x="433" y="112" width="10" height="10"/><rect x="481" y="112" width="10" height="10"/><rect x="529" y="112" width="10" height="10"/>
+        <rect x="577" y="112" width="10" height="10"/><rect x="625" y="112" width="10" height="10"/><rect x="673" y="112" width="10" height="10"/>
+        <rect x="721" y="112" width="10" height="10"/><rect x="769" y="112" width="10" height="10"/><rect x="817" y="112" width="10" height="10"/>
+        <rect x="865" y="112" width="10" height="10"/><rect x="913" y="112" width="10" height="10"/><rect x="961" y="112" width="10" height="10"/>
+      </g>
+
+      <!-- step factors -->
+      <g class="fac-held">
+        <rect x="170" y="166" width="8" height="8"/><rect x="218" y="166" width="8" height="8"/><rect x="266" y="166" width="8" height="8"/>
+        <rect x="314" y="166" width="8" height="8"/><rect x="362" y="166" width="8" height="8"/>
+      </g>
+      <g class="fac">
+        <rect x="410" y="166" width="8" height="8"/><rect x="458" y="166" width="8" height="8"/><rect x="506" y="166" width="8" height="8"/>
+        <rect x="554" y="166" width="8" height="8"/><rect x="602" y="166" width="8" height="8"/><rect x="650" y="166" width="8" height="8"/>
+        <rect x="698" y="166" width="8" height="8"/><rect x="746" y="166" width="8" height="8"/><rect x="794" y="166" width="8" height="8"/>
+        <rect x="842" y="166" width="8" height="8"/><rect x="890" y="166" width="8" height="8"/><rect x="938" y="166" width="8" height="8"/>
+      </g>
+      <text class="t-s" x="270" y="206" text-anchor="middle">GPS step factors</text>
+
+      <!-- capture nodes -->
+      <g class="node-held">
+        <circle cx="150" cy="170" r="12"/><circle cx="198" cy="170" r="12"/><circle cx="246" cy="170" r="12"/>
+        <circle cx="294" cy="170" r="12"/><circle cx="342" cy="170" r="12"/><circle cx="390" cy="170" r="12"/>
+      </g>
+      <g class="node-act">
+        <circle cx="438" cy="170" r="12"/><circle cx="486" cy="170" r="12"/><circle cx="534" cy="170" r="12"/>
+        <circle cx="582" cy="170" r="12"/><circle cx="630" cy="170" r="12"/><circle cx="678" cy="170" r="12"/>
+        <circle cx="726" cy="170" r="12"/><circle cx="774" cy="170" r="12"/><circle cx="822" cy="170" r="12"/>
+        <circle cx="870" cy="170" r="12"/><circle cx="918" cy="170" r="12"/>
+      </g>
+      <circle class="node-new" cx="966" cy="170" r="12"/>
+      <text class="t-s" x="998" y="166">new</text>
+      <text class="t-s" x="998" y="180">capture</text>
+
+      <!-- points -->
+      <g class="pt-held">
+        <rect x="191" y="255" width="14" height="14" transform="rotate(45 198 262)"/>
+        <rect x="335" y="255" width="14" height="14" transform="rotate(45 342 262)"/>
+      </g>
+      <g class="pt-act">
+        <rect x="407" y="255" width="14" height="14" transform="rotate(45 414 262)"/>
+        <rect x="527" y="255" width="14" height="14" transform="rotate(45 534 262)"/>
+        <rect x="647" y="255" width="14" height="14" transform="rotate(45 654 262)"/>
+        <rect x="767" y="255" width="14" height="14" transform="rotate(45 774 262)"/>
+        <rect x="887" y="255" width="14" height="14" transform="rotate(45 894 262)"/>
+        <rect x="935" y="255" width="14" height="14" transform="rotate(45 942 262)"/>
+      </g>
+    </svg>
+    </div>
+    <figcaption>Every capture adds a window solve. A point seen by one capture in the window is solved, even if older captures also see it; a point seen only by held captures stays fixed. At a loop closure the cross-line tracks are added and a full adjustment frees every capture. To bound its cost, that adjustment uses each capture's 40 longest tracks; the remaining points are refined afterwards with the cameras held.</figcaption>
+  </figure>
+
+  <div class="two">
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Factor</th><th>Residual</th><th class="num">σ</th></tr></thead>
+        <tbody>
+          <tr><td>GPS</td><td>C[E, N] − GPS tag</td><td class="num">1.5 m</td></tr>
+          <tr><td>Altitude</td><td>C[U] − GPS altitude</td><td class="num">3.0 m</td></tr>
+          <tr><td>GPS step</td><td>(C<sub>k</sub> − C<sub>k−1</sub>) − (tag<sub>k</sub> − tag<sub>k−1</sub>)</td><td class="num">0.7 m E/N · 0.5 m U</td></tr>
+          <tr><td>Attitude</td><td>log(R · R<sub>prior</sub><sup>T</sup>), prior = DLS × mount</td><td class="num">1.5°</td></tr>
+          <tr><td>Feature obs.</td><td>project(R, C, X) − observed pixel</td><td class="num">1.5 px, Huber 2</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note">
+      <h3>Solver (<span class="mono">ba.py</span>, numpy only)</h3>
+      <ul>
+        <li>Unknowns: camera centre C and a rotation increment per active capture (6 each), X per point (3).</li>
+        <li>Levenberg–Marquardt with Huber weights on the observations. The step-factor σ widens with max(1, dt / 2 s).</li>
+        <li>Points are eliminated by a Schur complement. The reduced camera system is a dense 6A × 6A matrix solved with <span class="mono">np.linalg.solve</span>.</li>
+        <li>That dense system is what grows. The window keeps A = 12, but a full adjustment uses every capture: memory ~A², time ~A<sup>2.6</sup>.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">4 · Loop closures</span>
+  <h2>Cross-line pairs are accepted by a trial adjustment</h2>
+  <figure>
+    <div class="scroll">
+    <svg viewBox="0 0 1000 336" role="img" aria-label="Loop-closure flow: at the end of a pass, every 10 s or at the end of the flight, pending cross-line pairs are grouped by line pair. Groups with at least three pairs go into a trial full adjustment. Each pair is scored by the median reprojection of its new observations; a line pair closes with at least two good pairs. If any candidate failed, the state is restored and only the good pairs are added, then the full adjustment runs and trees are merged across passes.">
+      <defs>
+        <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+      <!-- row 1 -->
+      <rect class="b-neutral" x="20" y="24" width="220" height="124" rx="6"/>
+      <text class="t-sub" x="34" y="48">When</text>
+      <text x="34" y="70">end of a pass (line_done:</text>
+      <text x="34" y="88">its cross pairs all matched)</text>
+      <text x="34" y="106">every 10 s of capture time</text>
+      <text x="34" y="124">end of the flight</text>
+
+      <rect class="b-cpu" x="264" y="24" width="220" height="124" rx="6"/>
+      <text class="t-sub" x="278" y="48">Pending cross-line pairs</text>
+      <text x="278" y="70">each passed the 3D check</text>
+      <text x="278" y="88">(gate 200 px, essential</text>
+      <text x="278" y="106">matrix, ≥ 50 inliers)</text>
+      <text x="278" y="124">grouped by line pair (a, b)</text>
+
+      <rect class="b-neutral" x="508" y="24" width="220" height="124" rx="6"/>
+      <text class="t-sub" x="522" y="48">Enough evidence?</text>
+      <text x="522" y="70">line pair has ≥ 3 pending</text>
+      <text x="522" y="88">pairs (at the end: any)</text>
+      <text class="t-s" x="522" y="110">otherwise wait for more</text>
+
+      <rect class="b-loop" x="752" y="24" width="220" height="124" rx="6"/>
+      <text class="t-sub" x="766" y="48">Trial adjustment</text>
+      <text x="766" y="70">save the state; add every</text>
+      <text x="766" y="88">candidate's inliers as tracks;</text>
+      <text x="766" y="106">full BA, 4 LM iterations</text>
+
+      <line class="ln" x1="240" y1="86" x2="262" y2="86" marker-end="url(#a2)"/>
+      <line class="ln" x1="484" y1="86" x2="506" y2="86" marker-end="url(#a2)"/>
+      <line class="ln" x1="728" y1="86" x2="750" y2="86" marker-end="url(#a2)"/>
+      <path class="ln" d="M862,148 V176 H170 V202" marker-end="url(#a2)"/>
+
+      <!-- row 2 -->
+      <rect class="b-loop" x="20" y="204" width="300" height="108" rx="6"/>
+      <text class="t-sub" x="34" y="228">Score each pair</text>
+      <text x="34" y="250">median reprojection of its new</text>
+      <text x="34" y="268">observations ≤ 2.5 px,</text>
+      <text x="34" y="286">over ≥ 20 observations</text>
+
+      <rect class="b-loop" x="352" y="204" width="300" height="108" rx="6"/>
+      <text class="t-sub" x="366" y="228">Accept by line pair</text>
+      <text x="366" y="250">≥ 2 good pairs: the line pair closes</text>
+      <text x="366" y="268">a candidate failed: restore the</text>
+      <text x="366" y="286">saved state, re-add only good pairs</text>
+
+      <rect class="b-cpu" x="684" y="204" width="300" height="108" rx="6"/>
+      <text class="t-sub" x="698" y="228">Close the loop</text>
+      <text x="698" y="250">full BA again, then merge trees</text>
+      <text x="698" y="268">whose crowns link across passes;</text>
+      <text x="698" y="286">de-duplicate, absorb fragments</text>
+
+      <line class="ln" x1="320" y1="258" x2="350" y2="258" marker-end="url(#a2)"/>
+      <line class="ln" x1="652" y1="258" x2="682" y2="258" marker-end="url(#a2)"/>
+    </svg>
+    </div>
+    <figcaption>This replaces the 2D mapper's test, which required the pairs' ground offsets to agree within 1.5 m. On 0010 only 8 of 28 verified pairs passed that test. These checks are the mapper's spikes: each one runs a full adjustment over the whole flight. Code: <code>fixes.py:143</code> <span class="mono">decide_cross</span>, then <span class="mono">mapper3d.py:564 close_loops</span>; the 10 s trigger is TRAIL's <span class="mono">mapper.py:472 maybe_periodic</span>.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <span class="eyebrow">5 · Where the code is</span>
+  <h2>Code map</h2>
+  <p class="prose">All under <code>backup/2026-11-30/mapping_tests/</code>. Every TRAIL file runs unchanged: the live pipeline subclasses TRAIL's front-end and mapper and overrides only the parts listed here.</p>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>File</th><th>Role</th><th>Look at</th></tr></thead>
+      <tbody>
+        <tr class="grp"><td colspan="3">Live wiring (live3d/)</td></tr>
+        <tr><td class="path">live3d/run_live3d.py</td><td>Starts the mapper process, runs the camera and front-end loop and the sampler. <span class="mono">--preflight</span> checks the install.</td><td class="path">:143 replay3d</td></tr>
+        <tr><td class="path">live3d/frontend3d.py</td><td>FrontEnd3D: pair registration is matching only; bounding-circle test before footprint overlap.</td><td class="path">:21 match_ids · :89 register_pair</td></tr>
+        <tr><td class="path">live3d/mapper_live.py</td><td>Mapper process loop; hands each message's matches to the mapper; logs timing; writes poses.npz.</td><td class="path">:120 run_mapper3d · :43 handle</td></tr>
+        <tr><td class="path">live3d/page.py</td><td>The v3u_fix settings (cfg3, vcfg, bcfg, camera mount per flight).</td><td class="path">:29 LIVE_DEFAULTS</td></tr>
+        <tr class="grp"><td colspan="3">The 3D mapper (mapper3d/)</td></tr>
+        <tr><td class="path">mapper3d/fixes.py</td><td>Mapper3DFix: trial-adjustment closures, re-verification, crown links shifted by matches.</td><td class="path">:143 decide_cross · :64 reverify · :105 links</td></tr>
+        <tr><td class="path">mapper3d/mapper3d.py</td><td>Mapper3D: 6-DoF poses, tracks, window and full solves, trees as 3D points.</td><td class="path">:408 add_capture · :249 add_points · :358 solve_window · :389 solve_full</td></tr>
+        <tr><td class="path">mapper3d/features3d.py</td><td>Gated essential-matrix pair check, union-find tracks, canopy surface grid.</td><td class="path">:36 verify_pair · :88 Tracks · :129 Surface</td></tr>
+        <tr><td class="path">mapper3d/ba.py</td><td>Bundle adjustment: LM, Huber, Schur complement, dense reduced system.</td><td class="path">:138 Problem.solve</td></tr>
+        <tr><td class="path">mapper3d/geom.py</td><td>Cam3: camera model with DLS attitude × fixed mount; ray casting; triangulation.</td><td class="path">:68 Cam3 · :121 triangulate</td></tr>
+        <tr class="grp"><td colspan="3">TRAIL, subclassed unchanged</td></tr>
+        <tr><td class="path">trail/mapping/frontend.py</td><td>Per-capture work, transect gate, partner choice, the two pair queues.</td><td class="path">:260 process · :419 do_queued</td></tr>
+        <tr><td class="path">trail/mapping/mapper.py</td><td>Association, merging, de-duplication, periodic checks, outputs.</td><td class="path">:454 handle · :472 maybe_periodic</td></tr>
+        <tr class="grp"><td colspan="3">Around the run</td></tr>
+        <tr><td class="path">live3d/analyse_runtime.py</td><td>runtime.md: utilisation, backlog per pass and transition, latency, growth.</td><td class="path">analyse()</td></tr>
+        <tr><td class="path">live3d/remap3d.py</td><td>Replays the mapper alone on a run's saved messages and matches.</td><td class="path">—</td></tr>
+        <tr><td class="path">live3d/evaluate3d.py</td><td>After the flight: mosaic vs Pix4D, the mosaic on the run's own canopy surface.</td><td class="path">—</td></tr>
+        <tr><td class="path">live3d/bench_ba.py</td><td>Full-BA time and memory against the number of captures (synthetic 0011 geometry).</td><td class="path">—</td></tr>
+        <tr><td class="path">live3d/run_jetson3d.sh</td><td>On the Jetson: preflight, 0011 and 0010 in real time with tegrastats, the bench.</td><td class="path">—</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">6 · Where it stands</span>
+  <h2>Flight 0011 in real time: desktop vs Jetson Orin</h2>
+  <p class="prose">The Orin run (<code>out_jetson/jetson_20261130_1440</code>, 15 W, L4T R36.4.4) produced the same map as the desktop: 255 tree IDs against 256, capture positions 1.72 / 6.35 m against 1.52 / 6.77 m (median / p90 vs Pix4D). The GPU front-end sets the pace on the Orin, not the mapper. Full analysis: the "Results on the Jetson" section of <code>live3d/README.md</code>.</p>
+  <div class="tbl">
+    <table>
+      <thead><tr><th></th><th class="num">Desktop, RTX 4070</th><th class="num">Orin, 15 W</th></tr></thead>
+      <tbody>
+        <tr><td>Front-end busy: flight / passes / busiest 10 s</td><td class="num">10 / 12 / 25%</td><td class="num"><span class="hot">65 / 71 / 100%</span></td></tr>
+        <tr><td>Mapper busy: flight / passes / busiest 10 s</td><td class="num">11 / 12 / 23%</td><td class="num">33 / 32 / 71%</td></tr>
+        <tr><td>Transitions where the matching queue emptied</td><td class="num">12 of 12</td><td class="num"><span class="hot">11 of 12</span></td></tr>
+        <tr><td>Largest matching queue</td><td class="num">—</td><td class="num"><span class="hot">101 pairs (pass 2)</span></td></tr>
+        <tr><td>Latency, capture → its trees: median / p90 / max</td><td class="num">0.23 / 0.73 / 1.37 s</td><td class="num"><span class="hot">1.39 / 7.25 / 12.0 s</span></td></tr>
+        <tr><td>Loop-closure check: median / max</td><td class="num">0.58 / 1.16 s</td><td class="num">1.76 / 3.46 s</td></tr>
+        <tr><td>Window BA per capture, median</td><td class="num">31 → 55 ms</td><td class="num">86 → 137 ms</td></tr>
+        <tr><td>After the last capture: mapper caught up / final map</td><td class="num">1.2 / 7.5 s</td><td class="num">3.8 / 22.3 s</td></tr>
+        <tr><td>Peak memory: front-end / mapper</td><td class="num">2.8 / 0.31 GB</td><td class="num">2.2 / 0.28 GB</td></tr>
+        <tr><td>System RAM peak (of 7.6 GB) / swap</td><td class="num">—</td><td class="num">5.5 GB / 0.9 GB</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="three">
+    <div class="note">
+      <h3>Front-end: the limit is ground speed</h3>
+      <ul>
+        <li>The camera triggers by distance, about every 7 m, so the capture rate follows the flight speed.</li>
+        <li>A mapped capture costs the Orin front-end ~1.27 s: own work 0.78 s (detection 0.39 s), consecutive matching 0.18 s, cross-line matching 0.31 s.</li>
+        <li>0011 lines 1–5 at 8.7–11.5 m/s (a capture every 0.63–0.84 s): 144–179% of the time available, queue up to 101 pairs, latency up to 12 s.</li>
+        <li>Lines 6–11 at 3.5 m/s (every 2.0 s): 66–69%, queue at most 10 pairs.</li>
+        <li>So it keeps up below ~5.5 m/s. 0010 (~10 m/s) shows the same limit. TRAIL's 2D front-end costs more (~1.47 s, with RANSAC).</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>Mapper and loop closures</h3>
+      <ul>
+        <li>The mapper queue emptied in every transition of 0011.</li>
+        <li>Its spikes are the loop-closure checks: 48 in flight, 83 s in total.</li>
+        <li>An accepted closure runs two full adjustments, the trial and the re-solve. The trial was undone in 44 of 45 checks.</li>
+        <li>Closures at line ends only (<span class="mono">cross_every_s: 0</span>, desktop remap of the Orin's messages) gave the same map within noise, with 71% less in-flight closure time.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>What grows with the flight</h3>
+      <ul>
+        <li>Front-end memory: +338 MB per 100 captures, because every capture's XFeat features are kept for later pairs. Projected limit ~750–800 captures on the 8 GB Orin.</li>
+        <li>Loop-closure check ~ captures<sup>0.87</sup>: 5.7 s at 500, 10.4 s at 1000.</li>
+        <li>Full BA alone (bench): 6.5 s at 500 captures, 35 s / 1.85 GB at 1000, 62 s at 1250.</li>
+        <li>Window BA bookkeeping is linear in the flight: +42 ms per 100 captures.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</div>
+</body>
+</html>

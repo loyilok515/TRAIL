@@ -1,0 +1,52 @@
+{
+ "flights": {
+  "0011SET": {
+   "raw_dir": "data/flights/0011SET/raw",
+   "tiffs": 968,
+   "bytes": 2386493554,
+   "bands": [
+    "1",
+    "2",
+    "3",
+    "5"
+   ],
+   "dir": "data/flights/0011SET",
+   "files": {
+    "calib/camera.json": {
+     "bytes": 374,
+     "sha256": "d3dbd8c0bdd250f235745454da156632924b35a2f58c1dc5686a3109eeddeb7a"
+    },
+    "calib/maps.npz": {
+     "bytes": 46286842,
+     "sha256": "a4ddd4f03f457faaddd6b84f63fe310f496422ac29bccecf61734beb29dff5b5"
+    },
+    "calib/meta.json": {
+     "bytes": 1725,
+     "sha256": "25e471b75fae2f777f4dbf0cbc2fc5d4bc2cc781a7aafa3f948d7d73983c222b"
+    },
+    "reference/crowns.json": {
+     "bytes": 2131725,
+     "sha256": "78e7ce66037206bd148db4ac6e08455f2a2c74693684b1b357a4321d8d0e0e22"
+    }
+   }
+  }
+ },
+ "model": {
+  "name": "trail_rgb",
+  "files": {
+   "config.yaml": {
+    "bytes": 5942,
+    "sha256": null
+   },
+   "model.json": {
+    "bytes": 1533,
+    "sha256": null
+   },
+   "model.pth": {
+    "bytes": 252435243,
+    "sha256": "81b9fa84064b038718a1d3123da32dd334eed1aadbbe1d93a66783e5d0f3159a"
+   }
+  },
+  "dir": "models/trail_rgb"
+ }
+}

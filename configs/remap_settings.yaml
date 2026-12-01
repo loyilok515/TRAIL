@@ -1,0 +1,7 @@
+# The mapper alone on the 0011SET replay's saved messages and matches, with other settings (here: every switch of the
+# mapper off, i.e. the first live 3D version's loop closures and final adjustment). On the machine that made the run,
+# the run's own settings give its map exactly.
+#   python -m trail remap -c configs/remap_settings.yaml    # -> results/tests/0011SET_remap
+flight: 0011SET
+remap: {run: results/mapping/0011SET, out: results/tests/0011SET_remap}
+mapping: {closure_region: all, final_adjust: all, grid_search: false}

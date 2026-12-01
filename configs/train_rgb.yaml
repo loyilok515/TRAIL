@@ -1,0 +1,10 @@
+# The final model's recipe trained again (RGB composite), then scored against trail_rgb (paired bootstrap).
+#   python -m trail train    -c configs/train_rgb.yaml   # ~20 min on an RTX 4070
+#   python -m trail evaluate -c configs/train_rgb.yaml
+# Training is unseeded, as the original runs: three seeds gave test AP50 0.870-0.889, mask AP 0.467-0.516.
+train:
+  name: trail_rgb_retrained
+  input: rgb
+evaluate:
+  models: [results/training/trail_rgb_retrained/model]
+  paired_with: trail_rgb
