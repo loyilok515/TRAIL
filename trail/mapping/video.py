@@ -21,7 +21,8 @@ over sunlit foliage of sightings >= min_sun_frac sunlit); unconfident trees are 
 checked; hatched = confident but no sunlit PRI. In the capture panel, crowns of confident trees carry their tree's
 NDVI and PRI.
 
-The video ends on the final map (after the end-of-flight adjustment, fused outlines), held `hold` seconds. The same
+The video ends on the final map (after the end-of-flight adjustment, fused outlines; no closure banner in the enlarged
+layout, ui > 1), held `hold` seconds. The same
 final maps are also written as stills: map_final_detections.png, map_final_ndvi.png, map_final_pri.png.
 """
 import pickle
@@ -92,8 +93,14 @@ class Canvas:
 
 
 class Renderer:
-    def __init__(self, run, vmax=12):
+    def __init__(self, run, vmax=12, ui=1.0, no_pri_key=True, ui_title=None, ui_labels=None, ui_bar=None):
         self.run = Path(run)
+        self.no_pri_key = bool(no_pri_key)  # hatch + key for confident trees without a sunlit PRI
+        self.ui = float(ui)  # size of titles, labels, banners, legend and colour bars (1 = the original layout)
+        self.short = self.ui > 1.0  # enlarged: short titles and banners so they fit the panels
+        # per-element sizes (default: ui): panel titles, crown labels in the capture panel, colour bars and the
+        # detection-count legend
+        self.ui_title, self.ui_labels, self.ui_bar = (float(ui if v is None else v) for v in (ui_title, ui_labels, ui_bar))
         with open(self.run / "history.pkl", "rb") as fh:
             self.h = pickle.load(fh)
         self.cam = Camera(self.h["camera"])
@@ -128,6 +135,25 @@ class Renderer:
         self.pri_mid = float(np.median(pr)) if len(pr) else 0.0
         self.pri_half = (max(abs(np.percentile(pr, 2) - self.pri_mid), abs(np.percentile(pr, 98) - self.pri_mid), 0.002)
                          if len(pr) > 1 else 0.01)
+
+    def _u(self, v):
+        return int(round(v * self.ui))
+
+    def _th(self, t):
+        return max(1, int(round(t * self.ui)))
+
+    def _title(self, img, title, width):
+        t = self.ui_title
+        cv2.rectangle(img, (0, 0), (width, int(round(44 * t))), (0, 0, 0), -1)
+        cv2.putText(img, title, (int(round(12 * t)), int(round(31 * t))), FONT, 0.8 * t, (255, 255, 255),
+                    max(1, int(round(2 * t))), cv2.LINE_AA)
+
+    def _scalebar(self, img, cv):
+        L = 10 * cv.s
+        y = cv.H - self._u(22)
+        cv2.line(img, (20, y), (int(20 + L), y), (0, 0, 0), self._th(3))
+        cv2.putText(img, "10 m", (int(20 + L) + self._u(8), y + self._u(5)), FONT, 0.55 * self.ui, (0, 0, 0), self._th(1),
+                    cv2.LINE_AA)
 
     def ndvi_colour(self, v):
         return _ramp(NDVI_STOPS, (v - self.ndvi_lo) / (self.ndvi_hi - self.ndvi_lo))
@@ -183,25 +209,26 @@ class Renderer:
             if tid is None:
                 continue
             m = out.mean(0)
-            lines = [(str(tid), 0.8, 2)]
+            u = self.ui_labels
+            lth = lambda t: max(1, int(round(t * u)))  # noqa: E731
+            lines = [(str(tid), 0.8 * u, lth(2))]
             hv = health_of.get(tid) if conf_of.get(tid, False) else None
             if hv is not None:  # confident: the tree's NDVI / PRI so far
                 if np.isfinite(hv[0]):
-                    lines.append((f"NDVI {hv[0]:.2f}", 0.55, 1))
+                    lines.append((f"NDVI {hv[0]:.2f}", 0.55 * u, lth(1)))
                 if self.pri_on:
-                    lines.append((f"PRI {hv[1]:+.3f}" if np.isfinite(hv[1]) else "PRI -", 0.55, 1))
+                    lines.append((f"PRI {hv[1]:+.3f}" if np.isfinite(hv[1]) else "PRI -", 0.55 * u, lth(1)))
             sizes = [cv2.getTextSize(t, FONT, sc, th)[0] for t, sc, th in lines]
-            y = m[1] - (sum(h for _, h in sizes) + 8 * (len(lines) - 1)) / 2
+            y = m[1] - (sum(h for _, h in sizes) + 8 * u * (len(lines) - 1)) / 2
             for (t, sc, th), (tw, h) in zip(lines, sizes):
                 y += h
                 _text(img, t, (int(m[0] - tw / 2), int(y)), sc, thick=th)
-                y += 8
-        cv2.rectangle(img, (0, 0), (self.fw, 44), (0, 0, 0), -1)
-        cv2.putText(img, title, (12, 31), FONT, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
+                y += 8 * u
+        self._title(img, title, self.fw)
         return img
 
-    def closure_overlay(self, img, cv, poses, closures):
-        """Loop closures: magenta links between the capture pairs that closed the loop, and a banner."""
+    def closure_overlay(self, img, cv, poses, closures, banner=True):
+        """Loop closures: magenta links between the capture pairs that closed the loop, and a banner (if banner)."""
         MAG = (200, 40, 200)
         lines = []
         for ev in closures:
@@ -217,26 +244,34 @@ class Renderer:
                        if 'overlaps_merged' in ev else "")
                     + (f", {ev['edge_only_dropped']} edge-only trees removed" if ev.get("edge_only_dropped") else "")
                     + f", captures moved by up to {ev['pose_shift_m']['max']:.1f} m")
+            if self.short:  # enlarged layout: the headline only, in a larger font
+                lines.append(f"LOOP CLOSURE: {ev['merged']} trees merged")
+                continue
             lines.append(head)
             for g in ev["groups"][:3]:
                 lines.append(f"  line {g['lines'][0]} <-> line {g['lines'][1]}: {g['agree']} of {g['n']} registrations "
                              f"agree, passes {float(np.hypot(*g['offset_m'])):.1f} m apart")
             if len(ev["groups"]) > 3:
                 lines.append(f"  ... and {len(ev['groups']) - 3} more pairs of lines")
-        if not lines:
+        if not lines or not banner:
             return
         lines = lines[:7]
-        h = 26 * len(lines) + 14
-        y0 = img.shape[0] - 50 - h
+        k = 1.6 if self.short else 1.0  # banner font size relative to the original layout
+        lh = self._u(26 * k)
+        h = lh * len(lines) + self._u(14 * k)
+        y0 = img.shape[0] - self._u(50) - h
         over = img.copy()
         cv2.rectangle(over, (10, y0), (img.shape[1] - 10, y0 + h), (255, 235, 255), -1)
         img[:] = cv2.addWeighted(over, 0.85, img, 0.15, 0)
         cv2.rectangle(img, (10, y0), (img.shape[1] - 10, y0 + h), MAG, 2)
         for i, s in enumerate(lines):
-            cv2.putText(img, s, (22, y0 + 28 + 26 * i), FONT, 0.6 if i == 0 or not s.startswith("  ") else 0.55,
-                        MAG if not s.startswith("  ") else (60, 0, 60), 2 if not s.startswith("  ") else 1, cv2.LINE_AA)
+            cv2.putText(img, s, (22, y0 + self._u(28 * k) + lh * i), FONT,
+                        (0.6 if i == 0 or not s.startswith("  ") else 0.55) * self.ui * k,
+                        MAG if not s.startswith("  ") else (60, 0, 60),
+                        self._th((2 if not s.startswith("  ") else 1) * k), cv2.LINE_AA)
 
-    def map_panel(self, poses, trees, path_upto, current, seen, title, fused=False, cv=None, closures=()):
+    def map_panel(self, poses, trees, path_upto, current, seen, title, fused=False, cv=None, closures=(),
+                  banner=True):
         if cv is None:
             (x0, y0), (x1, y1) = self.extent
             aspect = (x1 - x0) / (y1 - y0)
@@ -274,14 +309,9 @@ class Renderer:
             u, v = path[current]
             cv2.circle(img, (int(u), int(v)), 7, (40, 40, 230), -1, cv2.LINE_AA)
         self._legend(img)
-        self.closure_overlay(img, cv, poses, closures)
-        # scale bar
-        L = 10 * cv.s
-        y = cv.H - 22
-        cv2.line(img, (20, y), (int(20 + L), y), (0, 0, 0), 3)
-        cv2.putText(img, "10 m", (int(20 + L) + 8, y + 5), FONT, 0.55, (0, 0, 0), 1, cv2.LINE_AA)
-        cv2.rectangle(img, (0, 0), (cv.W, 44), (0, 0, 0), -1)
-        cv2.putText(img, title, (12, 31), FONT, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
+        self.closure_overlay(img, cv, poses, closures, banner)
+        self._scalebar(img, cv)
+        self._title(img, title, cv.W)
         return img
 
     def health_panel(self, kind, poses, trees, path_upto, current, title, cv, fused=False):
@@ -292,8 +322,8 @@ class Renderer:
                           cv2.LINE_AA)
         if kind == "pri" and not self.pri_on:
             msg = "PRI not available: this camera has no 531 / 570 nm band pair"
-            (tw, th), _ = cv2.getTextSize(msg, FONT, 0.8, 2)
-            cv2.putText(img, msg, ((cv.W - tw) // 2, cv.H // 2), FONT, 0.8, (82, 81, 78), 2, cv2.LINE_AA)
+            (tw, th), _ = cv2.getTextSize(msg, FONT, 0.8 * self.ui, self._th(2))
+            cv2.putText(img, msg, ((cv.W - tw) // 2, cv.H // 2), FONT, 0.8 * self.ui, (82, 81, 78), self._th(2), cv2.LINE_AA)
         else:
             layer = img.copy()
             hatch = np.zeros(img.shape[:2], np.uint8)
@@ -312,7 +342,7 @@ class Renderer:
                     cv2.fillPoly(layer, [pp], self.ndvi_colour(v) if kind == "ndvi" else self.pri_colour(v), cv2.LINE_AA)
                 drawn.append((pp, (82, 81, 78), 1))
             img = cv2.addWeighted(layer, 0.9, img, 0.1, 0)
-            if hatch.any():  # diagonal hatch: confident, no sunlit PRI
+            if self.no_pri_key and hatch.any():  # diagonal hatch: confident, no sunlit PRI
                 yy, xx = np.mgrid[0:img.shape[0], 0:img.shape[1]]
                 img[(hatch > 0) & ((xx + yy) % 10 < 2)] = (137, 135, 129)
             for pp, col, th in drawn:
@@ -324,18 +354,17 @@ class Renderer:
                           (40, 40, 230), 2, cv2.LINE_AA)
         if kind == "ndvi" or self.pri_on:
             self._colourbar(img, kind)
-        L = 10 * cv.s
-        y = cv.H - 22
-        cv2.line(img, (20, y), (int(20 + L), y), (0, 0, 0), 3)
-        cv2.putText(img, "10 m", (int(20 + L) + 8, y + 5), FONT, 0.55, (0, 0, 0), 1, cv2.LINE_AA)
-        cv2.rectangle(img, (0, 0), (cv.W, 44), (0, 0, 0), -1)
-        cv2.putText(img, title, (12, 31), FONT, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
+        self._scalebar(img, cv)
+        self._title(img, title, cv.W)
         return img
 
     def _colourbar(self, img, kind):
-        W, h = 300, 16
-        x, y = img.shape[1] - W - 30, 62
-        cv2.rectangle(img, (x - 12, y - 10), (img.shape[1] - 14, y + 104), (255, 255, 255), -1)
+        u = self.ui_bar
+        U = lambda v: int(round(v * u))  # noqa: E731
+        W, h = U(300), U(16)
+        x, y = img.shape[1] - W - U(30), int(round(44 * self.ui_title)) + U(18)
+        bottom = U(104) if (kind == "pri" and self.no_pri_key) else U(84)
+        cv2.rectangle(img, (x - U(12), y - U(10)), (img.shape[1] - U(14), y + bottom), (255, 255, 255), -1)
         if kind == "ndvi":
             title, lo, mid, hi = "tree NDVI", self.ndvi_lo, (self.ndvi_lo + self.ndvi_hi) / 2, self.ndvi_hi
             fmt, col = "{:.2f}", self.ndvi_colour
@@ -343,22 +372,26 @@ class Renderer:
             title = "tree PRI (red: below flight median)"
             lo, mid, hi = self.pri_mid - self.pri_half, self.pri_mid, self.pri_mid + self.pri_half
             fmt, col = "{:+.3f}", self.pri_colour
-        cv2.putText(img, title, (x, y + 4), FONT, 0.45, (11, 11, 11), 1, cv2.LINE_AA)
+        th = max(1, int(round(u)))
+        cv2.putText(img, title, (x, y + U(4)), FONT, 0.45 * u, (11, 11, 11), th, cv2.LINE_AA)
         for i in range(W):
-            cv2.line(img, (x + i, y + 12), (x + i, y + 12 + h), col(lo + (hi - lo) * i / (W - 1)), 1)
+            cv2.line(img, (x + i, y + U(12)), (x + i, y + U(12) + h), col(lo + (hi - lo) * i / (W - 1)), 1)
         for frac, v in ((0, lo), (0.5, mid), (1, hi)):
             s = fmt.format(v)
-            (tw, _), _ = cv2.getTextSize(s, FONT, 0.42, 1)
-            cv2.putText(img, s, (int(x + frac * (W - 1) - tw * frac), y + 12 + h + 16), FONT, 0.42, (82, 81, 78), 1,
-                        cv2.LINE_AA)
-        cv2.polylines(img, [np.array([[x, y + 62], [x + 18, y + 62], [x + 18, y + 74], [x, y + 74]])], True, UNCONF, 1)
-        cv2.putText(img, "not yet confident", (x + 26, y + 73), FONT, 0.42, (82, 81, 78), 1, cv2.LINE_AA)
-        if kind == "pri":
-            sw = img[y + 82:y + 94, x:x + 18]
+            (tw, _), _ = cv2.getTextSize(s, FONT, 0.42 * u, th)
+            cv2.putText(img, s, (int(x + frac * (W - 1) - tw * frac), y + U(12) + h + U(16)), FONT, 0.42 * u, (82, 81, 78),
+                        th, cv2.LINE_AA)
+        sq = U(18)
+        cv2.polylines(img, [np.array([[x, y + U(62)], [x + sq, y + U(62)], [x + sq, y + U(74)], [x, y + U(74)]])], True,
+                      UNCONF, th)
+        cv2.putText(img, "not yet confident", (x + U(26), y + U(73)), FONT, 0.42 * u, (82, 81, 78), th, cv2.LINE_AA)
+        if kind == "pri" and self.no_pri_key:
+            sw = img[y + U(82):y + U(94), x:x + sq]
             sw[:] = NO_VALUE
             yy, xx = np.mgrid[0:sw.shape[0], 0:sw.shape[1]]
             sw[(xx + yy) % 10 < 2] = (137, 135, 129)
-            cv2.putText(img, "confident, no sunlit PRI", (x + 26, y + 93), FONT, 0.42, (82, 81, 78), 1, cv2.LINE_AA)
+            cv2.putText(img, "confident, no sunlit PRI", (x + U(26), y + U(93)), FONT, 0.42 * u, (82, 81, 78), th,
+                        cv2.LINE_AA)
 
     def health_row(self, poses, trees, path_upto, current, width, suffix, fused=False):
         w1 = width // 2
@@ -366,21 +399,27 @@ class Renderer:
         for kind, w in (("ndvi", w1), ("pri", width - w1)):
             cv = Canvas(self.extent, width=w, height=self.fh)
             n = sum(1 for t in trees if t.get("confident", False))
-            name = "NDVI" if kind == "ndvi" else "PRI (sunlit foliage)"
+            name = "NDVI" if kind == "ndvi" else ("PRI" if self.short else "PRI (sunlit foliage)")
+            if self.short:
+                suffix = suffix.replace(" (final)", ", final")
             out.append(self.health_panel(kind, poses, trees, path_upto, current, f"Tree {name}: {n} confident trees{suffix}",
                                          cv, fused))
         return np.hstack(out)
 
     def _legend(self, img):
-        x, y, w = img.shape[1] - 30 - 22 * self.vmax, 60, 22
-        cv2.rectangle(img, (x - 10, y - 8), (img.shape[1] - 18, y + 70), (255, 255, 255), -1)
-        cv2.putText(img, "captures a tree was detected in", (x, y + 6), FONT, 0.45, (0, 0, 0), 1, cv2.LINE_AA)
+        u = self.ui_bar  # the same size as the NDVI / PRI colour bars
+        U = lambda v: int(round(v * u))  # noqa: E731
+        th = max(1, int(round(u)))
+        w = U(22)
+        x, y = img.shape[1] - U(30) - w * self.vmax, int(round(44 * self.ui_title)) + U(16)
+        cv2.rectangle(img, (x - U(10), y - U(8)), (img.shape[1] - U(18), y + U(70)), (255, 255, 255), -1)
+        cv2.putText(img, "captures a tree was detected in", (x, y + U(6)), FONT, 0.45 * u, (0, 0, 0), th, cv2.LINE_AA)
         for n in range(1, self.vmax + 1):
             x0 = x + (n - 1) * w
-            cv2.rectangle(img, (x0, y + 14), (x0 + w - 2, y + 30), self.colour(n), -1)
+            cv2.rectangle(img, (x0, y + U(14)), (x0 + w - 2, y + U(30)), self.colour(n), -1)
             lab = f"{n}+" if n == self.vmax else str(n)
-            cv2.putText(img, lab, (x0 + 2, y + 46), FONT, 0.4, (0, 0, 0), 1, cv2.LINE_AA)
-        cv2.putText(img, "light: not (yet) confident", (x, y + 64), FONT, 0.42, (0, 0, 0), 1, cv2.LINE_AA)
+            cv2.putText(img, lab, (x0 + 2, y + U(46)), FONT, 0.4 * u, (0, 0, 0), th, cv2.LINE_AA)
+        cv2.putText(img, "light: not (yet) confident", (x, y + U(64)), FONT, 0.42 * u, (0, 0, 0), th, cv2.LINE_AA)
 
     # ---- frames -----------------------------------------------------------------------------------------------------
     def state_frame(self, s, n_total, closures=()):
@@ -395,7 +434,11 @@ class Renderer:
         crown_trees = s["crown_trees"]
         new = sum(t is not None and nobs_of.get(t, 1) == 1 for t in crown_trees)
         c = self.caps[k]
-        if c.get("mapping", True):
+        cap = c["name"].split("_", 1)[-1] if self.short else c["name"]
+        if self.short:
+            title = (f"{cap} · line {c['line']} · {len(crown_trees)} crowns, {new} new" if c.get("mapping", True)
+                     else f"{cap} · line {c['line']} · localisation only")
+        elif c.get("mapping", True):
             title = (f"{c['name']}  ({k + 1}/{n_total}, line {c['line']}): {len(crown_trees)} crowns, "
                      f"{len(crown_trees) - new} re-detected, {new} new")
         else:
@@ -406,8 +449,9 @@ class Renderer:
                  for i, n, r, p, cf, a, b in zip(s["tree_ids"], s["nobs"], s["rep"], s["pos"], conf, ndvi, pri)]
         absorbed = f", {s['absorbed']} fragments absorbed" if "absorbed" in s else ""
         right = self.map_panel(s["poses"], trees, k, k, set(crown_trees),
-                               f"Map so far: {len(trees)} trees ({int(conf.sum())} confident{absorbed}), "
-                               f"{k + 1} captures", closures=closures)
+                               (f"Map: {len(trees)} trees, {int(conf.sum())} confident" if self.short else
+                                f"Map so far: {len(trees)} trees ({int(conf.sum())} confident{absorbed}), "
+                                f"{k + 1} captures"), closures=closures)
         top = np.hstack([left, right])
         return np.vstack([top, self.health_row(s["poses"], trees, k, k, top.shape[1], "")])
 
@@ -420,11 +464,14 @@ class Renderer:
         health_of = {t["id"]: (t.get("ndvi") if t.get("ndvi") is not None else np.nan,
                                t.get("pri") if t.get("pri") is not None else np.nan) for t in f["trees"]}
         n_conf = sum(conf_of.values())
-        left = self.capture_panel(k, f["crown_trees"][k], nobs_of, f"{self.caps[k]['name']} (last capture, final IDs)",
+        left = self.capture_panel(k, f["crown_trees"][k], nobs_of, (f"{self.caps[k]['name'].split('_', 1)[-1]} · last capture" if self.short
+                                   else f"{self.caps[k]['name']} (last capture, final IDs)"),
                                   conf_of, health_of)
         right = self.map_panel(f["poses"], f["trees"], k, None, set(),
-                               f"Final map (after the full adjustment): {len(f['trees'])} trees, {n_conf} confident",
-                               fused=True, closures=f.get("closures", ()))
+                               (f"Final map: {len(f['trees'])} trees, {n_conf} confident" if self.short
+                                else f"Final map (after the full adjustment): {len(f['trees'])} trees, {n_conf} confident"),
+                               fused=True, closures=f.get("closures", ()),
+                               banner=not self.short)  # enlarged layout: the final map without a banner
         top = np.hstack([left, right])
         return np.vstack([top, self.health_row(f["poses"], f["trees"], k, None, top.shape[1], " (final)", fused=True)])
 
@@ -472,9 +519,10 @@ def _encode(frames_dir, n, out, rate, fps, hold):
     vw.release()
 
 
-def make_video(run, rate=1.0, fps=10, hold=3.0, vmax=12, out=None, closure_show=3, max_width=2560):
+def make_video(run, rate=1.0, fps=10, hold=3.0, vmax=12, out=None, closure_show=3, max_width=2560, ui=1.0,
+               no_pri_key=True, ui_title=None, ui_labels=None, ui_bar=None):
     run = Path(run)
-    r = Renderer(run, vmax)
+    r = Renderer(run, vmax, ui, no_pri_key, ui_title, ui_labels, ui_bar)
     out = Path(out) if out else run / "video"
     out.mkdir(parents=True, exist_ok=True)
     r.final_still(out / "map_final_detections.png")

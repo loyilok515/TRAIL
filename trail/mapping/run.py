@@ -49,7 +49,8 @@ SECTION_DEFAULTS = dict(
                 save_matches=True,    # every pair's matches -> <run>/matches.pkl (remap, video; not needed live)
                 tile=dict(n=1, gap_m=60.0, gap_s=65.0)),  # TEST ONLY: n copies of the flight, gap_m apart, gap_s later
     remap=dict(run=None, out=None),
-    video=dict(run=None, out=None, rate=1.0, fps=10, hold=3.0, vmax=12, max_width=2560),
+    video=dict(run=None, out=None, rate=1.0, fps=10, hold=3.0, vmax=12, max_width=2560, ui_scale=1.0, no_pri_key=True,
+               ui_title=None, ui_labels=None, ui_bar=None),
     evaluate_map=dict(run=None),
     runtime=dict(run=None),
 )
@@ -618,7 +619,9 @@ def video(cfg):
     fr = work / "frames"
     if not fr.exists():
         os.symlink((src / "frames").resolve(), fr)
-    make_video(work, sec["rate"], sec["fps"], sec["hold"], sec["vmax"], out, max_width=sec["max_width"])
+    make_video(work, sec["rate"], sec["fps"], sec["hold"], sec["vmax"], out, max_width=sec["max_width"],
+               ui=sec["ui_scale"], no_pri_key=sec["no_pri_key"], ui_title=sec["ui_title"],
+               ui_labels=sec["ui_labels"], ui_bar=sec["ui_bar"])
     (Path(out) / "made_by.txt").write_text(
         f"trail video: the run's messages and matches through the mapper with the per-capture record "
         f"(map reproduced: {same}); video settings {dict(sec)}\n")

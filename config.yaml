@@ -144,6 +144,11 @@ video:                       # live-mapping video (trail video): the mapper re-r
   hold: 3.0                  # seconds the final map is held
   vmax: 12                   # colour scale: 1 .. vmax+ detections
   max_width: 2560
+  ui_scale: 1.0              # size of titles, labels, banners, legend and colour bars (2.2: readable in a 2 x 2 slide)
+  no_pri_key: true           # hatch + key for confident trees without a sunlit PRI
+  ui_title: null             # panel titles; null = ui_scale
+  ui_labels: null            # crown IDs / NDVI / PRI in the capture panel; null = ui_scale
+  ui_bar: null               # NDVI / PRI colour bars and the detection-count legend; null = ui_scale
 mosaic:                      # the run's mosaic from its final poses, after the flight (trail mosaic; evaluation only)
   run: null                  # the run folder; null = the replay folder of `flight`
   gsd_m: 0.05                # cell size (m)
