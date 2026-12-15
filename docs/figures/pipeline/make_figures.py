@@ -204,7 +204,85 @@ def health():
     cv2.imwrite(str(OUT / "health.png"), out)
 
 
+def mapping_pdf(pad_m=1.5, width_in=5.6):
+    """mapping() as a vector PDF for the report: the same map and track, cropped top and bottom to the confident trees
+    and the passes (left and right as the slide panel), one arrow per row, and an NDVI colour bar below."""
+    from matplotlib.colors import LinearSegmentedColormap, Normalize
+    caps = list(csv.DictReader(open(RUN / "captures.csv")))
+    lat0, lon0 = float(caps[0]["fitted_lat"]), float(caps[0]["fitted_lon"])
+    kx, ky = 111320 * np.cos(np.radians(lat0)), 110540
+
+    def xy(lon, lat):
+        return np.c_[(np.asarray(lon) - lon0) * kx, (np.asarray(lat) - lat0) * ky]
+
+    P = xy([float(c["fitted_lon"]) for c in caps], [float(c["fitted_lat"]) for c in caps])
+    on = np.array([c["gate_reason"] == "on transect" for c in caps])
+    line = np.array([int(c["line"]) for c in caps])
+    d = np.diff(P[on], axis=0)
+    th = 0.5 * np.angle(np.mean(np.exp(2j * np.arctan2(d[:, 1], d[:, 0]))))
+    R = np.array([[np.cos(-th), -np.sin(-th)], [np.sin(-th), np.cos(-th)]])
+    Pr = P @ R.T
+    trees = []
+    for f in json.load(open(RUN / "tree_outlines.geojson"))["features"]:
+        ring = np.array(f["geometry"]["coordinates"][0])
+        trees.append((xy(ring[:, 0], ring[:, 1]) @ R.T, f["properties"]))
+    # left / right as the slide panel; top / bottom: the confident trees in that window and the passes
+    x0, x1 = Pr[on, 0].min() - 12, Pr[on, 0].max() + 12
+    ys = [Pr[on, 1]] + [q[(q[:, 0] > x0) & (q[:, 0] < x1), 1] for q, pr in trees if pr["confident"]]
+    ys = np.concatenate(ys)
+    y0, y1 = ys.min() - pad_m, ys.max() + pad_m
+    map_h = width_in * (y1 - y0) / (x1 - x0)
+    bar_h = 0.5
+    fig = plt.figure(figsize=(width_in, map_h + bar_h))
+    ax = fig.add_axes([0, bar_h / (map_h + bar_h), 1, map_h / (map_h + bar_h)])
+    for q, pr in trees:
+        b, g, r = ndvi_bgr(pr["ndvi"] if pr["ndvi"] is not None else 0.6)
+        ax.fill(q[:, 0], q[:, 1], color=(r / 255, g / 255, b / 255), alpha=0.85 if pr["confident"] else 0.3,
+                ec="#4F7A47", lw=0.6)
+    ax.plot(Pr[:, 0], Pr[:, 1], color="#9AA5A7", lw=1.2, zorder=3)
+    idx = np.flatnonzero(on)
+    for k in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):
+        if len(k) < 4:
+            continue
+        ax.plot(Pr[k, 0], Pr[k, 1], color="#23373B", lw=2.2, zorder=4)
+        ax.scatter(Pr[k, 0], Pr[k, 1], s=9, color="#23373B", zorder=5)
+    rows = []  # the block is flown twice: lines over the same row, in the same direction, share one arrow
+    for L in np.unique(line[on]):
+        k = np.flatnonzero(on & (line == L))
+        if len(k) < 4:
+            continue
+        sgn = np.sign(Pr[k[-1], 0] - Pr[k[0], 0])
+        row = next((r for r in rows if r[0] == sgn and abs(Pr[r[1], 1].mean() - Pr[k, 1].mean()) < 4), None)
+        if row is None:
+            rows.append([sgn, k])
+        else:
+            row[1] = np.r_[row[1], k]
+    for sgn, k in rows:
+        mid = Pr[k].mean(axis=0)
+        ax.annotate("", xy=(mid[0] + 6 * sgn, mid[1]), xytext=(mid[0] - 6 * sgn, mid[1]), zorder=6,
+                    arrowprops=dict(arrowstyle="-|>", color="#EB811B", lw=2.5, mutation_scale=18))
+    ax.set_xlim(x0, x1)
+    ax.set_ylim(y0, y1)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    # NDVI colour bar: the map's own scale (NDVI_STOPS)
+    cmap = LinearSegmentedColormap.from_list(
+        "ndvi", [(round(float((v - 0.3) / 0.6), 6), (r / 255, g / 255, b / 255)) for v, b, g, r in NDVI_STOPS])
+    H_in = map_h + bar_h
+    cax = fig.add_axes([0.36, 0.42 * bar_h / H_in, 0.4, 0.17 * bar_h / H_in])
+    cb = fig.colorbar(plt.cm.ScalarMappable(norm=Normalize(0.3, 0.9), cmap=cmap), cax=cax, orientation="horizontal")
+    cb.set_ticks([0.3, 0.45, 0.6, 0.75, 0.9])
+    cb.ax.tick_params(labelsize=7, length=2, colors="#666666", labelcolor="#191919")
+    cb.outline.set_visible(False)
+    cax.text(-0.03, 0.5, "tree NDVI", transform=cax.transAxes, ha="right", va="center", fontsize=8, color="#191919")
+    fig.savefig(OUT / "mapping.pdf", facecolor="white")
+    plt.close(fig)
+    print(f"mapping.pdf: {width_in} x {H_in:.2f} in (map {x1 - x0:.0f} x {y1 - y0:.0f} m)")
+
+
 if __name__ == "__main__":
-    for f in (capture, recognition, features, mapping, health):
-        f()
+    import sys
+    names = sys.argv[1:] or ["capture", "recognition", "features", "mapping", "health", "mapping_pdf"]
+    for n in names:
+        globals()[n]()
     print("written to", OUT)
