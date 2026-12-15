@@ -1,4 +1,4 @@
-# Key results (from the AER1515 project; details in ../live_detectree/CLAUDE.md)
+# Key results (from the AER1515 project; details in research_history.md)
 
 ## Crown detection (15 hand-labelled test frames of flight 0012, 282 crowns; flight 0012 never used in training)
 

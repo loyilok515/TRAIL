@@ -18,7 +18,7 @@ This is the final, standalone version of the AER1515 project.
 | `docs/live3d_changes.md` | every change from the earlier 2D mapper, and why |
 | `docs/jetson_live3d.md` | the Jetson tests of the live 3D pipeline |
 | `scripts/JETSON_TEST.md` | how to run the Jetson test |
-| `../live_detectree/CLAUDE.md` | the research history: every experiment and its numbers |
+| `docs/research_history.md` | the research history: every experiment and its numbers |
 
 ## Quick start
 
@@ -126,7 +126,7 @@ the same. Each stage is explained, with drawings and the Orin timeline, in `docs
 | `models/` | `pretrained/` (detectree2 250312_flexi, the fine-tuning start), `trail_rgb/` (the final detector), `trail_ms5/` (5-band comparison model); weights gitignored |
 | `results/` | gitignored: everything the commands write (below) |
 | `dist/` | gitignored: Jetson tarballs (`trail bundle`) |
-| `backup/2026-11-30/` | gitignored: the earlier package (2D mapper), its results, the research tests (`mapping_tests/`) and the earlier tarballs |
+| `backup/2026-11-30/` | deleted 2026-12-14 (was: the earlier package (2D mapper), its results, the research tests `mapping_tests/` and the earlier tarballs). Docs that cite paths in it describe that snapshot; the runtime figure's data is kept in `docs/figures/runtime/data/` |
 
 ## Setup
 

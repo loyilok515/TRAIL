@@ -21,8 +21,8 @@ changed since the 2026-11-25 tarball. Copy them from an earlier extraction (step
 
 | Tarball | Built | What it tested | Results |
 |---|---|---|---|
-| `jetson_bench.tar.gz`, `jetson_bench_init.tar.gz`, `jetson_bench_e.tar.gz` | 2026-11-10 to 11-12 | crown detection per model (timing, same crowns as the desktop) | `live_detectree/jetson_bench*_results_orin/` |
-| `online_mapper.tar.gz` + `online_mapper_flights_0010_0011.tar.gz` | 2026-11-25 | TRAIL's 2D mapper in real time | `live_detectree/online_mapper_results_orin/` |
+| `jetson_bench.tar.gz`, `jetson_bench_init.tar.gz`, `jetson_bench_e.tar.gz` | 2026-11-10 to 11-12 | crown detection per model (timing, same crowns as the desktop) | deleted 2026-12-14; numbers in `docs/research_history.md` |
+| `online_mapper.tar.gz` + `online_mapper_flights_0010_0011.tar.gz` | 2026-11-25 | TRAIL's 2D mapper in real time | deleted 2026-12-14; numbers in `docs/research_history.md` |
 | `trail_live3d_0011SET_0010SET.tar.gz` | 2026-11-25 | live 3D, first version; code, raw captures and model (2.3 GB) | `backup/2026-11-30/mapping_tests/out_jetson/` |
 | `trail_live3d_v2_code.tar.gz` | 2026-11-30 | live 3D, scalable version (research code), 0011SET; code only | `backup/2026-11-30/mapping_tests/out_jetson_v2/`, `docs/jetson_live3d.md` (last section) |
 | **`trail_<date>_code.tar.gz`** | `BUILD_INFO.json` | **the TRAIL package**, the same pipeline, 0011SET; code only | this test |
