@@ -3,6 +3,10 @@
 TRAIL detects tree crowns in raw MicaSense RedEdge multispectral drone captures and builds a map of the trees during
 the flight, on an onboard Jetson Orin Nano.
 
+![TRAIL building its tree map during a recorded flight](docs/figures/live_mapping/live_mapping_0011SET.gif)
+
+*TRAIL mapping one recorded flight, sped up. Top: the current photo and the map so far. Bottom: each tree's NDVI and PRI (red is below the flight median, a possible sign of stress).*
+
 - **Per capture:** the bands are corrected to reflectance and aligned; a Mask R-CNN delineates the crowns on an RGB
   composite; NDVI is computed over each crown, and PRI over its sunlit foliage.
 - **Per flight:** a live 3D map. Each capture gets a 6-DoF pose from GPS, the drone's attitude and XFeat feature tracks,
